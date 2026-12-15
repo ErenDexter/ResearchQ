@@ -39,7 +39,9 @@
 			maxResults: Number(maxResults) || PLAN_MAX_RESULTS.default,
 			dateFrom: dateFrom || null,
 			dateTo: dateTo || null,
-			note
+			note,
+			// Kept with the search, if it was checked as it now stands.
+			...(result?.counts ? { counts: result.counts } : {})
 		});
 		saving = false;
 	}

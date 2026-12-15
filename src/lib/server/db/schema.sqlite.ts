@@ -300,6 +300,9 @@ export const searchSteps = sqliteTable('search_steps', {
 	maxResults: integer('max_results'),
 	dateFrom: text('date_from'),
 	dateTo: text('date_to'),
+	matches: integer('matches'), // what OpenAlex had for it when it was checked
+	matchesWithinLimits: integer('matches_within_limits'), // the same, within the plan's limits
+	countedAt: text('counted_at'),
 	status: text('status').notNull().default('proposed'),
 	reason: text('reason'),
 	position: integer('position').notNull().default(0),

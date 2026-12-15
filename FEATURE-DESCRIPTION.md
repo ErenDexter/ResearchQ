@@ -31,6 +31,7 @@ Every research domain is different. ResearchQ doesn't assume what you're studyin
 - **5–10 analysis dimensions** for classifying papers (e.g., Timeline, Methodology, Population, Geographic Focus)
 - **Relevance criteria** — explicit inclusion/exclusion rules that the AI follows when screening papers
 - **A relevance definition** — a paragraph describing what counts as a relevant paper, used in every AI prompt
+- **A draft search plan**: 5 to 8 searches, each counted on OpenAlex and revised once if it finds too little or too much
 
 You review and edit everything before the system starts working. Switch between projects instantly — each has its own papers, keywords, and analysis framework, completely isolated.
 
@@ -73,7 +74,7 @@ Done in 42.3s — 50 found, 48 new, 18 relevant, 17 metadata extracted
 
 A systematic review rarely rests on one search. A **search plan** holds all of them, in order:
 
-- **Write them, or have them suggested.** With AI on, ResearchQ proposes searches from your description and criteria. Each is counted on OpenAlex before you see it, and any that find too little, too much or can't be read go back to the AI once to be revised. *Check on OpenAlex* does the same for searches you write yourself.
+- **Write them, or have them suggested.** With AI on, ResearchQ drafts searches when it sets up a project, and proposes more whenever you ask, from your description and criteria. Each is counted on OpenAlex before you see it, and any that find too little, too much or can't be read go back to the AI once to be revised. *Check on OpenAlex* does the same for searches you write yourself.
 - **Run them in order, then go further.** Searches run one at a time in the background. When the last one is done, the plan can follow the reference lists of the papers you included. If you screen by hand, it waits for you first.
 - **Stops without losing anything.** Pause it, or let a failed search or the spending cap pause it: everything found is kept, and *Continue* resumes that same search from its checkpoint, so nothing is searched or paid for twice. It also carries on after a restart.
 - **A protocol you can report and share.** Export the plan, criteria, dimensions and keywords as one JSON file, with when each search ran, what it found, what was new and what was included. Start a new project from someone's file to repeat their review.

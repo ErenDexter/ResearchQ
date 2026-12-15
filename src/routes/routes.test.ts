@@ -398,6 +398,10 @@ describe('search plan API', () => {
 			(await call(patchPlan, projectId, { settings: { screening: 'sometimes' } }, 'PATCH')).status
 		).toBe(400);
 		expect((await call(planAction, 'no-such-project', { action: 'run' })).status).toBe(404);
+		// Drafting searches needs AI, which is off here.
+		const draft = await call(planAction, projectId, { action: 'draft' });
+		expect(draft.status).toBe(409);
+		expect(draft.body.error).toContain('AI is off');
 
 		await setAi({ provider: 'anthropic', keys: { anthropic: 'sk-ant-test-key' } });
 		await setSpending({ cap: { usd: 0, period: 'total' } });

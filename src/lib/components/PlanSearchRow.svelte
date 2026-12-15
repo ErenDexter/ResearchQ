@@ -123,6 +123,14 @@
 			{#if !editing}
 				<p class="mt-1 max-w-[90ch] text-[12.5px] break-words text-fg-2">{search.query}</p>
 				<p class="mt-1 text-[12px] text-fg-3">{[...limits, search.note].filter(Boolean).join(' · ')}</p>
+				{#if !run && search.counts}
+					{@const { total, withinLimits } = search.counts}
+					<p class="mt-1 text-[12px] {withinLimits === 0 ? 'text-warn-fg' : 'text-fg-2'}">
+						On OpenAlex: {plural(total, 'paper')}{withinLimits !== total ? `, ${fmt(withinLimits)} within the plan’s limits` : ''}{withinLimits > search.maxResults
+							? `; the best ${fmt(search.maxResults)} are kept`
+							: ''}{search.countedAt ? ` · checked ${timeAgo(search.countedAt)}` : ''}
+					</p>
+				{/if}
 
 				{#if run && stage === 'running'}
 					<div class="mt-3 max-w-[560px]">

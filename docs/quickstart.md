@@ -17,7 +17,7 @@ No API keys are needed to start. Two are worth adding when you get serious, both
 
 The first start opens **Welcome to ResearchQ**. Give the project a name and describe it in a few sentences: the topic, what belongs, and what doesn't.
 
-- **With AI:** *Set up with …* suggests keywords, include and exclude rules, and dimensions to compare papers by. Check them on the page that opens.
+- **With AI:** *Set up with …* drafts keywords, include and exclude rules, dimensions to compare papers by, and a search plan with each search counted on OpenAlex. It takes a minute or two and opens the plan. Check the searches there and the rules under **Project setup** before you run anything.
 - **Without AI:** add a few keywords yourself. You can write the rules later under **Project setup**.
 - **From a protocol file:** if someone shared their search plan, choose the file under *Or start from a protocol file*. The new project gets its criteria, dimensions, keywords and searches.
 
@@ -27,7 +27,7 @@ The first start opens **Welcome to ResearchQ**. Give the project a name and desc
 
 A review usually needs several searches. Open **Search plan** and write each one down: a name, the search terms, and the most papers to keep. *Check on OpenAlex* says how many papers match before anything runs.
 
-With AI on, *Suggest searches* writes some from your description and criteria. ResearchQ counts each one on OpenAlex and sends any that find too little or too much back to be revised once. Nothing is added until you choose.
+With AI on, a new project already has searches drafted this way, and *Suggest searches* asks for more from your description and criteria. ResearchQ counts each one on OpenAlex and sends any that find too little or too much back to be revised once. Nothing is added until you choose.
 
 Under **For every search**, choose open access only, titles and abstracts only, and who screens. Under **Then**, switch on *Follow reference lists* to finish with the papers your included ones have in common.
 

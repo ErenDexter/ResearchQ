@@ -21,7 +21,7 @@ import { jobQueue } from './job-queue';
 import { pipelineDelays } from './jobs';
 import { generateStructured } from './llm';
 import { countTopicMatches, OpenAlexError, searchByTopic, type OpenAlexWork } from './openalex';
-import { suggestSearches } from './plan-suggestions';
+import { draftSearches, suggestSearches } from './plan-suggestions';
 import { exportProtocol, importIntoPlan, importProtocol } from './protocol';
 import {
 	addSearches,
@@ -653,7 +653,8 @@ describe('suggested searches', () => {
 				query: 'superstructure AND biorefinery',
 				note: 'Synthesis, broader.',
 				counts: { total: 500, withinLimits: 250 },
-				problem: null
+				problem: null,
+				usable: true
 			},
 			// Commas would split it into two searches.
 			{
@@ -661,7 +662,8 @@ describe('suggested searches', () => {
 				query: 'techno-economic biorefinery',
 				note: 'Costs.',
 				counts: { total: 600, withinLimits: 300 },
-				problem: null
+				problem: null,
+				usable: true
 			}
 		]);
 	});
@@ -675,7 +677,67 @@ describe('suggested searches', () => {
 		expect(suggestion).toMatchObject({
 			query: 'NOT (',
 			counts: null,
-			problem: 'OpenAlex couldn’t read it: Invalid query'
+			problem: 'OpenAlex couldn’t read it: Invalid query',
+			usable: false
 		});
+	});
+
+	it('drafts the usable suggestions into the plan, with their counts', async () => {
+		const projectId = await planWith([]);
+		counts['nothing AND here'] = 0;
+		vi.mocked(generateStructured)
+			.mockResolvedValueOnce({
+				searches: [
+					{ label: 'Good', query: 'superstructure AND biorefinery', note: 'Synthesis.' },
+					{ label: 'Empty', query: 'nothing AND here', note: 'Finds nothing.' },
+					{ label: 'Broken', query: 'NOT (', note: 'Unreadable.' }
+				]
+			})
+			// The revision doesn't help either of the two that miss.
+			.mockResolvedValueOnce({
+				searches: [
+					{ label: 'Empty', query: 'nothing AND here', note: 'Finds nothing.' },
+					{ label: 'Broken', query: 'NOT (', note: 'Unreadable.' }
+				]
+			});
+
+		expect(await draftSearches(projectId)).toEqual({ added: 1, skipped: 0, leftOut: 2 });
+		const [search] = (await getPlanView(projectId)).searches;
+		expect(search).toMatchObject({
+			label: 'Good',
+			query: 'superstructure AND biorefinery',
+			note: 'Synthesis.',
+			counts: { total: 500, withinLimits: 250 },
+			run: null
+		});
+		expect(search.countedAt).toBeTruthy();
+	});
+
+	it('keeps a search’s count only while it still describes the search', async () => {
+		const projectId = await planWith([]);
+		const counted = { total: 900, withinLimits: 400 };
+		await addSearches(projectId, [{ label: 'One', query: 'alpha', counts: counted }]);
+		const id = (await getPlanView(projectId)).searches[0].id;
+		const countsNow = async () => (await getPlanView(projectId)).searches[0].counts;
+		expect(await countsNow()).toEqual(counted);
+
+		// Neither the name nor the number of papers kept changes what OpenAlex has.
+		await updateSearch(projectId, id, { label: 'Renamed', maxResults: 100 });
+		expect(await countsNow()).toEqual(counted);
+
+		// New terms: the old count no longer applies, unless one comes with them.
+		await updateSearch(projectId, id, { query: 'alpha AND beta' });
+		expect(await countsNow()).toBeNull();
+		await updateSearch(projectId, id, {
+			query: 'alpha AND gamma',
+			counts: { total: 50, withinLimits: 30 }
+		});
+		expect(await countsNow()).toEqual({ total: 50, withinLimits: 30 });
+
+		// Other limits for the whole plan: counted under the old ones.
+		await updateSettings(projectId, { screening: 'include_all' });
+		expect(await countsNow()).toEqual({ total: 50, withinLimits: 30 });
+		await updateSettings(projectId, { openAccessOnly: true });
+		expect(await countsNow()).toBeNull();
 	});
 });

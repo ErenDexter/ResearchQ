@@ -194,6 +194,11 @@
 		<div class="min-w-0 flex-1 basis-80">
 			<Status label={headline.label} tone={headline.tone} live={plan.status === 'running'} />
 			<p class="mt-1.5 max-w-[80ch] text-[13.5px] text-fg-2" aria-live="polite">{headline.text}</p>
+			{#if plan.status === 'planning' && !hasRun && searches.length > 0}
+				<p class="mt-1 max-w-[80ch] text-[12.5px] text-fg-3">
+					Papers are screened by the project’s criteria. <a href="/projects/{projectId}/settings" class="link">Check them before you run it</a>.
+				</p>
+			{/if}
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
 			{#if plan.status === 'running'}

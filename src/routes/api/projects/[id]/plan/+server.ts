@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { aiErrorStatus, describeAiError } from '$lib/server/llm';
 import { OpenAlexError } from '$lib/server/openalex';
-import { suggestSearches } from '$lib/server/plan-suggestions';
+import { draftSearches, suggestSearches } from '$lib/server/plan-suggestions';
 import {
 	countSearch,
 	getPlanView,
@@ -53,6 +53,7 @@ const actionSchema = z.discriminatedUnion('action', [
 	z.object({ action: z.literal('run') }),
 	z.object({ action: z.literal('pause') }),
 	z.object({ action: z.literal('suggest'), request: z.string().max(1000).nullish() }),
+	z.object({ action: z.literal('draft'), request: z.string().max(1000).nullish() }),
 	z.object({
 		action: z.literal('count'),
 		query: z.string().max(2000),
@@ -65,11 +66,12 @@ const actionSchema = z.discriminatedUnion('action', [
  * { action: 'run' }      starts the plan, or continues it from where it stopped
  * { action: 'pause' }    stops it; what was found is kept
  * { action: 'suggest' }  asks the AI for searches, counted on OpenAlex (nothing is saved)
+ * { action: 'draft' }    the same, and adds the usable ones to the plan, with their counts
  * { action: 'count', query } how many papers OpenAlex has for a search
  */
 export const POST: RequestHandler = async ({ params, request }) => {
 	const parsed = actionSchema.safeParse(await request.json().catch(() => null));
-	if (!parsed.success) return fail('action must be one of: run, pause, suggest, count');
+	if (!parsed.success) return fail('action must be one of: run, pause, suggest, draft, count');
 	const body = parsed.data;
 
 	switch (body.action) {
@@ -91,6 +93,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				return fail(err instanceof Error ? err.message : String(err), 502);
 			}
 		case 'suggest':
+		case 'draft':
 			if (!(await isAiAvailable())) {
 				return fail(
 					'AI is off. Choose a provider and add its API key in Settings to get suggestions.',
@@ -99,7 +102,11 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			}
 			try {
 				return await answer(() =>
-					spendingFor({ projectId: params.id }, () => suggestSearches(params.id, body.request))
+					spendingFor({ projectId: params.id }, async () => {
+						if (body.action === 'suggest') return suggestSearches(params.id, body.request);
+						const drafted = await draftSearches(params.id, body.request);
+						return { ...drafted, plan: await getPlanView(params.id) };
+					})
 				);
 			} catch (err) {
 				const status = aiErrorStatus(err);

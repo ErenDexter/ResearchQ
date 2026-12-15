@@ -63,6 +63,9 @@ export interface PlanSearch {
 	/** Why it is in the plan. */
 	note: string | null;
 	position: number;
+	/** What OpenAlex had for it when it was last checked, under the plan's current limits. */
+	counts: SearchCounts | null;
+	countedAt: string | null;
 	run: PlanRun | null;
 }
 
@@ -91,6 +94,8 @@ export interface PlanSearchInput {
 	dateFrom?: string | null;
 	dateTo?: string | null;
 	note?: string | null;
+	/** What OpenAlex had for exactly this search, under the plan's limits, if it was checked. */
+	counts?: SearchCounts | null;
 }
 
 /** A suggested search, with what OpenAlex has for it. */
@@ -101,6 +106,8 @@ export interface SearchSuggestion {
 	counts: SearchCounts | null;
 	/** Why it couldn't be counted, e.g. OpenAlex didn't understand it. */
 	problem: string | null;
+	/** Worth adding: OpenAlex can read it and it finds something, or it couldn't be checked just now. */
+	usable: boolean;
 }
 
 /** How many papers OpenAlex has for a query: all of them, and with the plan's limits. */

@@ -232,6 +232,11 @@ export async function getPlanView(projectId: string): Promise<PlanView> {
 			dateTo: step.dateTo,
 			note: step.reason,
 			position: i,
+			counts:
+				step.matches != null && step.matchesWithinLimits != null
+					? { total: step.matches, withinLimits: step.matchesWithinLimits }
+					: null,
+			countedAt: step.countedAt,
 			run: job ? toRun(job, counts.get(job.id)) : null
 		};
 	});
@@ -511,7 +516,14 @@ export const searchInputSchema = z.object({
 	note: z
 		.string()
 		.nullish()
-		.transform((n) => n?.trim().slice(0, 600) || null)
+		.transform((n) => n?.trim().slice(0, 600) || null),
+	counts: z
+		.object({
+			total: z.number().int().min(0),
+			withinLimits: z.number().int().min(0)
+		})
+		.nullish()
+		.transform((c) => c ?? null)
 });
 type CleanInput = z.output<typeof searchInputSchema>;
 
@@ -529,6 +541,13 @@ export function cleanSearches(inputs: PlanSearchInput[]): CleanInput[] {
 		return parsed.data;
 	});
 }
+
+/** A search's OpenAlex count as stored, or cleared when there is none. */
+const countColumns = (counts: SearchCounts | null | undefined) => ({
+	matches: counts?.total ?? null,
+	matchesWithinLimits: counts?.withinLimits ?? null,
+	countedAt: counts ? new Date().toISOString() : null
+});
 
 const sameQuery = (a: string) => a.replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -556,6 +575,7 @@ export async function addSearches(
 				dateFrom: search.dateFrom,
 				dateTo: search.dateTo,
 				reason: search.note,
+				...countColumns(search.counts),
 				position: position++
 			});
 			added++;
@@ -621,6 +641,9 @@ export async function updateSearch(
 			next.dateFrom !== step.dateFrom ||
 			next.dateTo !== step.dateTo;
 		if (searchesAnew) await refuseWhileRunning(step, 'changing');
+		// A count belongs to the exact terms and dates it was taken for.
+		const countsStale =
+			next.query !== step.query || next.dateFrom !== step.dateFrom || next.dateTo !== step.dateTo;
 
 		await db
 			.update(searchSteps)
@@ -628,6 +651,7 @@ export async function updateSearch(
 				...next,
 				...('label' in fields ? { label: fields.label ?? step.label } : {}),
 				...('note' in fields ? { reason: fields.note ?? null } : {}),
+				...(fields.counts ? countColumns(fields.counts) : countsStale ? countColumns(null) : {}),
 				...(searchesAnew ? { jobId: null } : {})
 			})
 			.where(eq(searchSteps.id, step.id));
@@ -668,6 +692,13 @@ export async function updateSettings(projectId: string, patch: PlanSettingsPatch
 			.update(searchPlans)
 			.set({ settings: JSON.stringify(after) })
 			.where(eq(searchPlans.id, plan.id));
+		// Counts were taken under the old limits.
+		if (
+			after.openAccessOnly !== before.openAccessOnly ||
+			after.titleAbstractOnly !== before.titleAbstractOnly
+		) {
+			await db.update(searchSteps).set(countColumns(null)).where(eq(searchSteps.planId, plan.id));
+		}
 		// Following switched on after the plan finished: there is something left to do.
 		if (plan.status === 'done' && after.follow.enabled && !before.follow.enabled) {
 			await setStatus(plan.id, 'planning', null);

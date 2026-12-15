@@ -6,7 +6,7 @@
 [![Status](https://img.shields.io/badge/status-alpha-orange.svg)](#project-status)
 [![DOI](docs/assets/zenodo-doi.svg)](https://doi.org/10.5281/zenodo.19675611)
 
-ResearchQ turns months of manual paper screening into days of structured, reproducible, AI-assisted research. It combines the [OpenAlex](https://openalex.org/) academic graph (250M+ papers) with the AI model of your choice to automate the tedious parts of a systematic literature review — discovery, screening, metadata extraction, and synthesis — while keeping the researcher in full control of every decision.
+ResearchQ turns months of manual paper screening into days of structured, reproducible, AI-assisted research. It combines the [OpenAlex](https://openalex.org/) academic graph (250M+ papers) with the AI model of your choice to automate the tedious parts of a systematic literature review (discovery, screening, metadata extraction, and synthesis) while keeping the researcher in full control of every decision.
 
 Every search is logged. Every inclusion decision is recorded. Every AI extraction is traceable. The tool is built around 18 peer-reviewed review methodologies (PRISMA, Cochrane, Kitchenham, JBI, GRADE, and others) and exports everything in the formats journals actually require: BibTeX, CSV, DOCX, Markdown, JSON.
 
@@ -57,7 +57,7 @@ The state of your review at a glance: papers found, included, still to screen, P
 
 ![Search plan](docs/assets/search-plan.png)
 
-Write down every search your review needs, or let AI suggest them from your criteria. Each suggestion is counted on OpenAlex first, and ones that find too little or too much are revised. The plan runs the searches one after another, then follows the reference lists of the papers you included. If you pause it, a search fails or the spending cap is reached, it pauses and keeps everything; *Continue* picks up where it stopped. Export it as a protocol file, with when each search ran and what it found, to report your method, share it, or start a new project from it.
+When AI sets up a new project, it drafts the search plan along with the criteria, or you write the searches yourself. Each suggested search is counted on OpenAlex first, and ones that find too little or too much are revised, so the counts are there when you review the plan. The plan runs the searches one after another, then follows the reference lists of the papers you included. If you pause it, a search fails or the spending cap is reached, it pauses and keeps everything; *Continue* picks up where it stopped. Export it as a protocol file, with when each search ran and what it found, to report your method, share it, or start a new project from it.
 
 ### Powerful, multi-strategy article search
 
@@ -93,7 +93,7 @@ How keywords rise and fall over the years, who publishes most and on what, who w
 
 ![Literature review phase stepper](docs/assets/literature-review.png)
 
-Apply any of the 18 built-in methodologies (PRISMA shown here — or Cochrane, Kitchenham, Arksey & O'Malley, JBI, GRADE, ENTREQ, and more). Each phase has a status, notes, and the outputs it calls for: PRISMA flow diagrams, data extraction matrices, GRADE evidence tables, narrative syntheses and 14 others. The ones that only count or list your own data are made without AI.
+Apply any of the 18 built-in methodologies (PRISMA shown here, or Cochrane, Kitchenham, Arksey & O'Malley, JBI, GRADE, ENTREQ, and more). Each phase has a status, notes, and the outputs it calls for: PRISMA flow diagrams, data extraction matrices, GRADE evidence tables, narrative syntheses and 14 others. The ones that only count or list your own data are made without AI.
 
 ### Everything in Settings
 
@@ -152,7 +152,7 @@ In the `/app` directory, run:
 pnpm run db:push
 ```
 
-After that, accept the db queries to be applied interactively in the terminal by selecting "Yes, I want to execute all statements". Run it again after each update — new releases can add columns or indexes.
+After that, accept the db queries to be applied interactively in the terminal by selecting "Yes, I want to execute all statements". Run it again after each update, because new releases can add columns or indexes.
 
 4. **Preview the deployment**
 
@@ -206,10 +206,10 @@ Keys in an existing `.env` keep working until you save one in Settings. Details:
 
 | Capability | What it does |
 |---|---|
-| **Guided project setup** | Describe your review in plain language. AI can suggest keywords, criteria and dimensions, or you write them yourself. |
+| **Guided project setup** | Describe your review in plain language. AI drafts keywords, criteria, dimensions and a plan of searches counted on OpenAlex, or you write them yourself. |
 | **Many ways to search** | Topic, journal, author, publisher, one paper's references or citations. All over OpenAlex, all logged. |
 | **Open access only** | Limit any kind of search to papers that are free to read, or make that the default. Filter your papers by open access, by whether a free PDF is known, or by paywall. |
-| **Search plans** | Every search a review needs, run in order and then followed through the reference lists. AI can suggest searches, checked on OpenAlex before you add them. Import and export them as protocol files, with what each search found. |
+| **Search plans** | Every search a review needs, run in order and then followed through the reference lists. AI drafts and suggests searches, each checked on OpenAlex before you run it. Import and export them as protocol files, with what each search found. |
 | **Recursive search** | Optionally follow reference lists for several rounds. Papers that more of yours point to are added first. |
 | **Screening, with or without AI** | Screen by keyboard, or let Claude, Gemini or OpenAI decide by your criteria. Every decision records who made it and can be changed. |
 | **PDF corpus** | Download open-access PDFs one at a time, by selection or all at once, from OpenAlex, open-access links and Unpaywall. Add your own, and save everything as a ZIP with matching paper lists. |
@@ -230,7 +230,7 @@ Full feature tour: [FEATURE-DESCRIPTION.md](FEATURE-DESCRIPTION.md).
 
 ## Architecture
 
-ResearchQ is a SvelteKit app with a clean server-side module boundary. The browser is a thin client — all AI calls, database access, and OpenAlex requests happen server-side.
+ResearchQ is a SvelteKit app with a clean server-side module boundary. The browser is a thin client: all AI calls, database access, and OpenAlex requests happen server-side.
 
 ```
 src/
@@ -289,7 +289,7 @@ Deep dive: [docs/architecture.md](docs/architecture.md).
 
 ## Contributing
 
-Contributions are welcome — bug reports, feature ideas, docs, and code.
+Contributions are welcome: bug reports, feature ideas, docs, and code.
 
 - Report a bug: [open an issue](../../issues/new?template=bug_report.md)
 - Propose a feature: [open a feature request](../../issues/new?template=feature_request.md)
@@ -329,11 +329,11 @@ A companion paper is in preparation for the [Journal of Open Source Software](ht
 
 ResearchQ is built on the shoulders of:
 
-- [**OpenAlex**](https://openalex.org/) — the open academic graph that makes multi-source discovery possible.
-- [**Claude**](https://platform.claude.com/), [**Google Gemini**](https://ai.google.dev/) and [**OpenAI**](https://platform.openai.com/) — the language models you can choose from for screening, extraction and drafting.
-- [**Unpaywall**](https://unpaywall.org/) — a second source of open-access copies.
-- [**Inter**](https://rsms.me/inter/) — the typeface, under the [SIL Open Font License](static/fonts/Inter-LICENSE.txt).
-- [**Vercel AI Gateway**](https://vercel.com/ai-gateway) — lowers the barrier to getting a working LLM key.
+- [**OpenAlex**](https://openalex.org/): the open academic graph that makes multi-source discovery possible.
+- [**Claude**](https://platform.claude.com/), [**Google Gemini**](https://ai.google.dev/) and [**OpenAI**](https://platform.openai.com/): the language models you can choose from for screening, extraction and drafting.
+- [**Unpaywall**](https://unpaywall.org/): a second source of open-access copies.
+- [**Inter**](https://rsms.me/inter/): the typeface, under the [SIL Open Font License](static/fonts/Inter-LICENSE.txt).
+- [**Vercel AI Gateway**](https://vercel.com/ai-gateway): lowers the barrier to getting a working LLM key.
 - [**SvelteKit**](https://kit.svelte.dev/), [**Drizzle ORM**](https://orm.drizzle.team/), [**better-sqlite3**](https://github.com/WiseLibs/better-sqlite3), [**bits-ui**](https://bits-ui.com/), [**Lucide**](https://lucide.dev/).
 
 ### AI usage disclosure

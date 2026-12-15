@@ -36,8 +36,8 @@
 		try {
 			const next = await api<SearchSuggestion[]>('POST', `/api/projects/${projectId}/plan`, { action: 'suggest', request });
 			suggestions = next;
-			// Searches that can't run, or find nothing, aren't ticked.
-			chosen = next.map((s) => !s.problem && (s.counts?.withinLimits ?? 1) > 0);
+			// Searches OpenAlex can't read, or that find nothing, aren't ticked.
+			chosen = next.map((s) => s.usable);
 		} catch (err) {
 			error = messageOf(err);
 		}
@@ -52,7 +52,7 @@
 			const { added, skipped, plan } = await api<{ added: number; skipped: number; plan: PlanView }>(
 				'POST',
 				`/api/projects/${projectId}/plan/searches`,
-				{ searches: picked.map(({ label, query, note }) => ({ label, query, note })) }
+				{ searches: picked.map(({ label, query, note, counts }) => ({ label, query, note, counts })) }
 			);
 			onadded(plan);
 			toast.success(`${plural(added, 'search', 'searches')} added`, {

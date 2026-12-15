@@ -9,7 +9,7 @@ import { generateStructured, MalformedLlmOutputError } from './llm';
 import { OpenAlexError } from './openalex';
 import { loadPromptContext } from './project-context';
 import { buildSearchPlanPrompt, buildSearchRevisionPrompt } from './prompts';
-import { countSearch, getPlanView, PlanError } from './search-plan';
+import { addSearches, countSearch, getPlanView, PlanError } from './search-plan';
 
 const suggestionsSchema = z.object({
 	searches: z.array(
@@ -40,21 +40,28 @@ async function counted(projectId: string, s: Proposed): Promise<Checked> {
 	try {
 		const counts = await countSearch(projectId, search);
 		const revisable = counts.withinLimits < GOOD_RANGE.min || counts.withinLimits > GOOD_RANGE.max;
-		return { ...search, counts, problem: null, revisable };
+		return { ...search, counts, problem: null, usable: counts.withinLimits > 0, revisable };
 	} catch (err) {
 		if (err instanceof PlanError)
-			return { ...search, counts: null, problem: err.message, revisable: true };
+			return { ...search, counts: null, problem: err.message, usable: false, revisable: true };
 		if (err instanceof OpenAlexError && err.status === 400) {
 			return {
 				...search,
 				counts: null,
 				problem: `OpenAlex couldn’t read it: ${err.message.replace(/^OpenAlex \d+: /, '')}`,
+				usable: false,
 				revisable: true
 			};
 		}
 		// OpenAlex is unreachable or the allowance is used up: the search itself may be fine.
 		const reason = err instanceof Error ? err.message : String(err);
-		return { ...search, counts: null, problem: `Couldn’t be counted: ${reason}`, revisable: false };
+		return {
+			...search,
+			counts: null,
+			problem: `Couldn’t be counted: ${reason}`,
+			usable: true,
+			revisable: false
+		};
 	}
 }
 
@@ -136,4 +143,22 @@ export async function suggestSearches(
 	return suggestions
 		.filter((s) => !known.has(s.query.toLowerCase()))
 		.map(({ revisable: _, ...s }) => s);
+}
+
+/**
+ * Suggests searches and adds the usable ones to the plan, with their counts,
+ * for a person to check before anything runs. Searches OpenAlex can't read, or
+ * that find nothing, are left out.
+ */
+export async function draftSearches(
+	projectId: string,
+	request?: string | null
+): Promise<{ added: number; skipped: number; leftOut: number }> {
+	const suggestions = await suggestSearches(projectId, request);
+	const usable = suggestions.filter((s) => s.usable);
+	const { added, skipped } = await addSearches(
+		projectId,
+		usable.map(({ label, query, note, counts }) => ({ label, query, note, counts }))
+	);
+	return { added, skipped, leftOut: suggestions.length - usable.length };
 }
