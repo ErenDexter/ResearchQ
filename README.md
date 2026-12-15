@@ -18,11 +18,59 @@ It runs entirely on your own machine (SQLite + Node.js) or, if you prefer, on yo
 
 ---
 
+## Quick start
+
+### 1. Install and run
+
+```bash
+git clone https://github.com/ErenDexter/ResearchQ.git
+cd ResearchQ
+pnpm install
+pnpm dev
+```
+
+Open http://localhost:5173. There is nothing to configure: the SQLite database is created in `data/` on first start and updates itself after every upgrade. Postgres is optional (see [Installation](#installation)).
+
+### 2. Add keys (optional)
+
+On **Settings**, add a key for an AI provider (Claude, Gemini, OpenAI or Vercel AI Gateway) if you want AI to draft your setup and screen papers, and a free [OpenAlex key](https://openalex.org/settings/api) for a larger daily allowance and PDF downloads. With AI on, set a limit on the **Spending** page first.
+
+### 3. Set up a project
+
+Click **New project** (the first start opens it for you) and describe your review in a few sentences: the topic, what belongs and what doesn't.
+
+- **With AI:** *Set up with …* drafts the inclusion and exclusion criteria, the dimensions to compare papers by, keywords, and a search plan in which every search is counted on OpenAlex. It takes a minute or two.
+- **Without AI:** create the project, then write the criteria under **Project setup**.
+- **From a protocol file:** choose *Or start from a protocol file* to repeat a review someone shared. It brings their criteria, dimensions and searches.
+
+### 4. Build the search plan
+
+Open **Search plan**.
+
+1. Check the drafted searches, or add your own with *Add a search*. *Check on OpenAlex* shows how many papers a search matches before it runs. With AI on, *Suggest searches* proposes more.
+2. Under **For every search**, choose the limits: open access only, titles and abstracts only, and who screens (the AI, you, or include everything).
+3. Under **Then**, switch on *Follow reference lists* to finish with the papers your included papers have in common.
+4. Check the criteria under **Project setup**: screening follows them.
+
+### 5. Run it
+
+Press **Run plan**. The searches run one after another in the background, even with the page closed, and the reference lists are followed at the end. You can pause and continue at any time. If a search fails or the spending cap is reached, the plan pauses, keeps everything it found, and continues from the same point when you press *Continue*.
+
+### 6. Screen, download and report
+
+- **Papers:** check the decisions. Sort by *AI least sure* to see the close calls first; single keys include (`I`) or exclude (`E`).
+- **Corpus:** *Get PDFs* downloads the open-access copies, and *Save all as ZIP* gives you the PDFs with matching `papers.csv`, `papers.json` and `papers.bib`.
+- **Search plan:** *Export protocol* saves every search with when it ran and what it found, for your methods section.
+
+For more detail, see [docs/quickstart.md](docs/quickstart.md).
+
+---
+
 ## Table of contents
 
+- [Quick start](#quick-start)
 - [Project status](#project-status)
 - [Screenshots](#screenshots)
-- [Quick start](#quick-start)
 - [Deployment](#deployment)
 - [Installation](#installation)
 - [Configuration](#configuration)
@@ -106,23 +154,6 @@ API keys, the AI provider and model, and the defaults for new searches are set i
 ![Spending](docs/assets/spending.png)
 
 Every AI call is recorded in US dollars, by purpose, project and model, and each search shows what it cost. Set a cap for a day, a month or in total: ResearchQ checks before each call that the most it could cost still fits, and stops if it doesn't. Everything found so far is saved, and the search continues from there when you raise the cap.
-
----
-
-## Quick start
-
-```bash
-git clone https://github.com/ErenDexter/ResearchQ.git
-cd ResearchQ
-pnpm install
-pnpm dev
-```
-
-Open http://localhost:5173 and describe your first review. There is nothing to configure: the database is created on first start, and searching works without any key.
-
-Two keys are worth adding later, on the **Settings** page: a free [OpenAlex key](https://openalex.org/settings/api), which raises the daily allowance and unlocks PDF downloads, and a key for an AI provider if you want AI screening.
-
-See [docs/quickstart.md](docs/quickstart.md) for a step-by-step walkthrough from install to first exported cross-reference matrix.
 
 ---
 
