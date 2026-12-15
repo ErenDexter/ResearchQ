@@ -1,202 +1,70 @@
 <script lang="ts">
-	import { getProjectId } from '$lib/current-project';
-	import Card from '$lib/components/ui/Card.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import { BarChart3, Globe, Clock, Target, Users, Lightbulb, Wrench, Monitor, Hash } from 'lucide-svelte';
+	import { page } from '$app/state';
+	import { plural, sentence } from '$lib/format';
+	import { isStated } from '$lib/papers';
+	import AiOff from '$lib/components/AiOff.svelte';
+	import BarList from '$lib/components/ui/BarList.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Empty from '$lib/components/ui/Empty.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
+	import YearChart from '$lib/components/ui/YearChart.svelte';
 
-	let analysis = $state<any>(null);
-	let loading = $state(true);
+	let { data } = $props();
+	const analysis = $derived(data.analysis);
 
-
-	async function loadAnalysis() {
-		loading = true;
-		const projectId = getProjectId();
-		const url = projectId ? `/api/analysis?projectId=${projectId}` : '/api/analysis';
-		const res = await fetch(url);
-		if (res.ok) {
-			analysis = await res.json();
+	/** Dimension values can list several things ("ethanol; lactic acid"): count each one. */
+	const dimensions = $derived.by(() => {
+		const byName = new Map<string, Map<string, number>>();
+		for (const tag of analysis.tagDistribution) {
+			const values = byName.get(tag.dimension) ?? new Map<string, number>();
+			for (const value of tag.value.split(';').map((v) => v.trim())) {
+				if (isStated(value)) values.set(value, (values.get(value) ?? 0) + tag.count);
+			}
+			byName.set(tag.dimension, values);
 		}
-		loading = false;
-	}
-
-	$effect(() => {
-		loadAnalysis();
+		const described = new Map(analysis.dimensions.map((d) => [d.name, d]));
+		const names = [...new Set([...described.keys(), ...byName.keys()])];
+		return names
+			.map((name) => ({
+				name,
+				label: described.get(name)?.label ?? sentence(name),
+				items: [...(byName.get(name) ?? [])].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value)
+			}))
+			.filter((d) => d.items.length > 0);
 	});
-
-	function getTagsByDimension(dimension: string): { value: string; count: number }[] {
-		if (!analysis?.tagDistribution) return [];
-		return analysis.tagDistribution
-			.filter((t: any) => t.dimension === dimension)
-			.slice(0, 10);
-	}
-
-	let maxYear = $derived(analysis?.byYear?.length ? Math.max(...analysis.byYear.map((y: any) => y.count)) : 1);
-	let maxRegion = $derived(analysis?.byRegion?.length ? Math.max(...analysis.byRegion.map((r: any) => r.count)) : 1);
-	let maxPlatform = $derived(analysis?.byPlatform?.length ? Math.max(...analysis.byPlatform.map((p: any) => p.count)) : 1);
-
-	// Fallback icon mapping for dynamic dimensions
-	const iconMap: Record<string, any> = {
-		when: Clock, where: Globe, who: Users, what: Target,
-		why: Lightbulb, how: Wrench, platform: Monitor
-	};
-
-	// Dynamic dimensions from project, falling back to hardcoded for backward compat
-	let dimensionConfig = $derived(
-		analysis?.dimensions?.length > 0
-			? analysis.dimensions.map((d: any) => ({
-					key: d.name,
-					label: d.label,
-					description: d.description || '',
-					icon: iconMap[d.name] || Hash
-				}))
-			: [
-					{ key: 'when', label: 'Timeline', icon: Clock, description: 'Publication timeline' },
-					{ key: 'where', label: 'Geography', icon: Globe, description: 'Geographic focus' },
-					{ key: 'who', label: 'Population', icon: Users, description: 'Target populations' },
-					{ key: 'what', label: 'Challenges', icon: Target, description: 'Key challenges and themes' },
-					{ key: 'why', label: 'Motivation', icon: Lightbulb, description: 'Research goals' },
-					{ key: 'how', label: 'Methods', icon: Wrench, description: 'Technologies and methods' },
-					{ key: 'platform', label: 'Platform/Domain', icon: Monitor, description: 'Platform or domain context' }
-				]
-	);
+	const regions = $derived(analysis.byRegion.filter((r) => isStated(r.region)).map((r) => ({ label: r.region, value: r.count })));
+	const fields = $derived(analysis.byPlatform.filter((p) => isStated(p.platform)).map((p) => ({ label: p.platform, value: p.count })));
+	const hasDetails = $derived(regions.length + fields.length + dimensions.length > 0);
 </script>
 
-<div class="space-y-8">
-	<div>
-		<h1 class="text-2xl font-bold text-zinc-900">Analysis</h1>
-		<p class="mt-1 text-sm text-zinc-500">
-			Systematic review analysis based on the project's analysis framework
-		</p>
+<PageHeader title="Analysis" description="What the papers you included have in common: {plural(analysis.relevantPapers, 'paper')} of {analysis.totalPapers.toLocaleString('en')} found." />
+
+{#if analysis.relevantPapers === 0}
+	<div class="border-t border-line">
+		<Empty glyph="calm" title="Nothing included yet" body="Analysis covers the papers you include. Screen some first, and this page fills in.">
+			<Button href="/papers?screening=unscreened">Screen papers</Button>
+		</Empty>
 	</div>
+{:else}
+	<div class="space-y-12">
+		<Section title="By year" description="When they were published." i={1}><YearChart data={analysis.byYear} /></Section>
 
-	{#if loading}
-		<p class="py-12 text-center text-sm text-zinc-500">Loading analysis...</p>
-	{:else if !analysis}
-		<Card class="py-12 text-center">
-			<BarChart3 class="mx-auto mb-3 h-10 w-10 text-zinc-300" />
-			<p class="text-sm text-zinc-500">No analysis data available yet.</p>
-		</Card>
-	{:else}
-		<!-- Overview Stats -->
-		<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-			<Card class="p-5 text-center">
-				<p class="text-3xl font-bold text-zinc-900">{analysis.totalPapers}</p>
-				<p class="text-sm text-zinc-500">Total Papers</p>
-			</Card>
-			<Card class="p-5 text-center">
-				<p class="text-3xl font-bold text-emerald-700">{analysis.relevantPapers}</p>
-				<p class="text-sm text-zinc-500">Relevant Papers</p>
-			</Card>
-			<Card class="p-5 text-center">
-				<p class="text-3xl font-bold text-zinc-700">
-					{analysis.totalPapers > 0
-						? Math.round((analysis.relevantPapers / analysis.totalPapers) * 100)
-						: 0}%
+		{#if !hasDetails}
+			<Section title="By content" description="Regions, fields and your project’s own dimensions." i={2}>
+				<p class="mb-1 max-w-[68ch] text-[13px] text-fg-2">
+					These come from the details the AI notes when it screens a paper. None have been noted for your included papers yet.
 				</p>
-				<p class="text-sm text-zinc-500">Relevance Rate</p>
-			</Card>
-		</div>
-
-		<!-- Year Distribution -->
-		{#if analysis.byYear.length > 0}
-			<Card class="p-6">
-				<h2 class="mb-4 text-lg font-semibold text-zinc-900">Papers by Year</h2>
-				<div class="space-y-2">
-					{#each analysis.byYear as yearData}
-						<div class="flex items-center gap-3">
-							<span class="w-12 text-right text-sm font-medium text-zinc-600">{yearData.year}</span>
-							<div class="flex-1">
-								<div class="h-7 rounded bg-zinc-100">
-									<div
-										class="flex h-7 items-center rounded bg-zinc-800 px-2 text-xs font-medium text-white transition-all"
-										style="width: {Math.max((yearData.count / maxYear) * 100, 5)}%"
-									>
-										{yearData.count}
-									</div>
-								</div>
-							</div>
-						</div>
-					{/each}
-				</div>
-			</Card>
+				{#if !page.data.capabilities?.ai}<AiOff text="AI is off." />{/if}
+			</Section>
+		{:else}
+			<div class="grid gap-x-10 gap-y-12 md:grid-cols-2">
+				{#each dimensions as dimension, i (dimension.name)}
+					<Section title={dimension.label} i={i + 2}><BarList items={dimension.items} /></Section>
+				{/each}
+				{#if regions.length > 0}<Section title="Region" i={dimensions.length + 2}><BarList items={regions} /></Section>{/if}
+				{#if fields.length > 0}<Section title="Field" i={dimensions.length + 3}><BarList items={fields} /></Section>{/if}
+			</div>
 		{/if}
-
-		<!-- Region & Platform Distribution -->
-		<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-			{#if analysis.byRegion.length > 0}
-				<Card class="p-6">
-					<h2 class="mb-4 flex items-center gap-2 text-lg font-semibold text-zinc-900">
-						<Globe class="h-5 w-5" />
-						Geographic Distribution
-					</h2>
-					<div class="space-y-2">
-						{#each analysis.byRegion as region}
-							<div class="flex items-center justify-between gap-3">
-								<span class="text-sm text-zinc-700 truncate flex-1">{region.region}</span>
-								<div class="flex items-center gap-2">
-									<div class="h-5 w-32 rounded bg-zinc-100">
-										<div
-											class="h-5 rounded bg-blue-600 transition-all"
-											style="width: {(region.count / maxRegion) * 100}%"
-										></div>
-									</div>
-									<span class="w-8 text-right text-xs font-medium text-zinc-600">{region.count}</span>
-								</div>
-							</div>
-						{/each}
-					</div>
-				</Card>
-			{/if}
-
-			{#if analysis.byPlatform.length > 0}
-				<Card class="p-6">
-					<h2 class="mb-4 flex items-center gap-2 text-lg font-semibold text-zinc-900">
-						<Monitor class="h-5 w-5" />
-						Platform/Domain Distribution
-					</h2>
-					<div class="space-y-2">
-						{#each analysis.byPlatform as platform}
-							<div class="flex items-center justify-between gap-3">
-								<span class="text-sm text-zinc-700 truncate flex-1">{platform.platform}</span>
-								<div class="flex items-center gap-2">
-									<div class="h-5 w-32 rounded bg-zinc-100">
-										<div
-											class="h-5 rounded bg-purple-600 transition-all"
-											style="width: {(platform.count / maxPlatform) * 100}%"
-										></div>
-									</div>
-									<span class="w-8 text-right text-xs font-medium text-zinc-600">{platform.count}</span>
-								</div>
-							</div>
-						{/each}
-					</div>
-				</Card>
-			{/if}
-		</div>
-
-		<!-- Dynamic Analysis Framework Dimensions -->
-		<h2 class="text-lg font-semibold text-zinc-900">Analysis Framework Breakdown</h2>
-		<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-			{#each dimensionConfig as dim}
-				{@const tags = getTagsByDimension(dim.key)}
-				{#if tags.length > 0}
-					<Card class="p-5">
-						<h3 class="mb-1 flex items-center gap-2 text-sm font-semibold text-zinc-900">
-							<dim.icon class="h-4 w-4" />
-							{dim.label}
-						</h3>
-						<p class="mb-3 text-xs text-zinc-500">{dim.description}</p>
-						<div class="flex flex-wrap gap-1.5">
-							{#each tags as tag}
-								<Badge variant="secondary" class="text-xs">
-									{tag.value}
-									<span class="ml-1 opacity-60">({tag.count})</span>
-								</Badge>
-							{/each}
-						</div>
-					</Card>
-				{/if}
-			{/each}
-		</div>
-	{/if}
-</div>
+	</div>
+{/if}

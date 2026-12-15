@@ -1,293 +1,167 @@
 <script lang="ts">
+	import { toast } from 'svelte-sonner';
+	import FileUp from 'lucide-svelte/icons/file-up';
+	import Sparkles from 'lucide-svelte/icons/sparkles';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
+	import { api, messageOf } from '$lib/api';
 	import { setProjectId } from '$lib/current-project';
+	import AiOff from '$lib/components/AiOff.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Textarea from '$lib/components/ui/Textarea.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import Card from '$lib/components/ui/Card.svelte';
-	import Tooltip from '$lib/components/ui/Tooltip.svelte';
-	import { Sparkles, Loader2, Check, X, ArrowLeft, Info, ChevronDown } from 'lucide-svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
+	import TextArea from '$lib/components/ui/TextAreaField.svelte';
+	import TextField from '$lib/components/ui/TextField.svelte';
 
-	let step = $state(1); // 1: basic info, 2: generating, 3: review, 4: saving
+	const ai = $derived(!!page.data.capabilities?.ai);
+	const aiLabel = $derived(page.data.capabilities?.aiLabel ?? 'AI');
+	const isFirst = $derived(page.data.projectCount === 0);
+
 	let name = $state('');
 	let description = $state('');
+	let keywords = $state('');
+	let working = $state<'ai' | 'plain' | null>(null);
 	let error = $state('');
-	let showHint = $state(false);
+	/** Set once the project exists, so trying again continues with it instead of making another. */
+	let createdId = $state<string | null>(null);
 
-	// Whether this is the user's very first project — used to show the
-	// welcome banner. Set by the root layout load.
-	const isFirstProject = $derived(($page.data as { projectCount?: number }).projectCount === 0);
+	const ready = $derived(!!name.trim() && !!description.trim());
 
-	// Setup results from LLM
-	let setupResult = $state<{
-		relevanceDefinition: string;
-		relevanceCriteria: { relevant: string[]; notRelevant: string[] };
-		dimensions: { id: string; name: string; label: string; description: string }[];
-		keywords: string[];
-	} | null>(null);
-
-	let projectId = $state('');
-
-	const descriptionPlaceholder = `Example: This review examines algorithmic auditing research — methods and frameworks for evaluating AI systems for fairness, transparency, bias, and accountability. Relevant studies include audits of hiring algorithms, credit scoring, recidivism prediction, content moderation, and recommendation systems. Out of scope: general machine learning papers with no auditing angle, or financial audits unrelated to algorithms.`;
-
-	async function createAndSetup() {
-		if (!name.trim() || !description.trim()) {
-			error = 'Please fill in both fields.';
-			return;
-		}
+	async function create(withAi: boolean) {
+		if (!ready || working) return;
+		working = withAi ? 'ai' : 'plain';
 		error = '';
-		step = 2;
-		let createdId = '';
-
 		try {
-			// Step 1: Create the project
-			const createRes = await fetch('/api/projects', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ name: name.trim(), description: description.trim() })
-			});
-			const createData = await createRes.json();
-
-			if (!createRes.ok) {
-				throw new Error(createData.error || 'Failed to create project');
-			}
-
-			createdId = createData.project.id;
-
-			// Step 2: Run LLM setup wizard
-			const setupRes = await fetch(`/api/projects/${createdId}/setup`, {
-				method: 'POST'
-			});
-			const setupData = await setupRes.json().catch(() => ({}));
-
-			if (!setupRes.ok) {
-				throw new Error(setupData.error || 'Setup wizard failed');
-			}
-
-			projectId = createdId;
-			setupResult = setupData.setup;
-			step = 3;
-		} catch (e) {
-			// Don't leave an empty, keyword-less project behind — submitting again creates a fresh one.
+			const body = {
+				name,
+				description,
+				keywords: keywords.split(/[,;\n]/).map((k) => k.trim()).filter(Boolean)
+			};
 			if (createdId) {
-				await fetch(`/api/projects/${createdId}`, { method: 'DELETE' }).catch(() => {});
+				await api('PATCH', `/api/projects/${createdId}`, { name, description });
+			} else {
+				const { project } = await api<{ project: { id: string } }>('POST', '/api/projects', body);
+				createdId = project.id;
 			}
-			error = e instanceof Error ? e.message : 'Something went wrong';
-			step = 1;
+			if (withAi) await api('POST', `/api/projects/${createdId}/setup`);
+			setProjectId(createdId);
+			if (withAi) {
+				toast.success('Project set up', { description: 'Check what the AI suggested before your first search.' });
+				await goto(`/projects/${createdId}/settings`, { invalidateAll: true });
+			} else {
+				await goto('/search', { invalidateAll: true });
+			}
+		} catch (err) {
+			error = messageOf(err);
 		}
+		working = null;
 	}
 
-	async function finalize() {
-		step = 4;
-		// Make the new project the current one, then navigate
-		setProjectId(projectId);
-		await goto('/');
-		window.location.reload();
+	// ─── From a protocol file ─────────────────────────────────────────
+	let fileInput = $state<HTMLInputElement>();
+	let importing = $state(false);
+	let importError = $state('');
+	async function importFile(event: Event & { currentTarget: HTMLInputElement }) {
+		const file = event.currentTarget.files?.[0];
+		event.currentTarget.value = '';
+		if (!file || importing) return;
+		importing = true;
+		importError = '';
+		try {
+			let body: unknown;
+			try {
+				body = JSON.parse(await file.text());
+			} catch {
+				throw new Error('That file isn’t valid JSON.');
+			}
+			const { project, searches } = await api<{ project: { id: string; name: string }; searches: number }>(
+				'POST',
+				'/api/projects/import',
+				body
+			);
+			setProjectId(project.id);
+			toast.success(`“${project.name}” is ready`, {
+				description: `With its criteria, dimensions and ${searches === 1 ? '1 search' : `${searches} searches`}. Check them, then run the plan.`
+			});
+			await goto('/plan', { invalidateAll: true });
+		} catch (err) {
+			importError = messageOf(err);
+		}
+		importing = false;
 	}
 </script>
 
-<div class="max-w-3xl mx-auto">
-	{#if !isFirstProject}
-		<a href="/projects" class="inline-flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-700 mb-6">
-			<ArrowLeft class="h-4 w-4" />
-			Back to Projects
-		</a>
-	{/if}
+<PageHeader
+	title={isFirst ? 'Welcome to ResearchQ' : 'New project'}
+	tab="New project"
+	description={isFirst
+		? 'Start by describing your first review. You can change all of this later.'
+		: 'One project holds one review: its papers, keywords and criteria.'}
+	crumbs={isFirst ? [] : [{ label: 'Projects', href: '/projects' }]}
+/>
 
-	{#if isFirstProject && step === 1}
-		<div class="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-4 dark:border-emerald-900 dark:bg-emerald-950/30">
-			<div class="flex items-start gap-3">
-				<Sparkles class="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" />
-				<div>
-					<h2 class="text-sm font-semibold text-emerald-900 dark:text-emerald-100">Welcome to ResearchQ</h2>
-					<p class="mt-1 text-sm text-emerald-800 dark:text-emerald-200">
-						Let's set up your first review project. This takes about 30 seconds — the AI will generate your keywords, analysis dimensions, and relevance criteria from your domain description.
-					</p>
-				</div>
-			</div>
-		</div>
-	{/if}
-
-	<h1 class="text-2xl font-bold text-zinc-900">Create New Research Project</h1>
-	<p class="mt-1 text-sm text-zinc-500">
-		Describe your research domain and our AI will generate keywords, analysis dimensions, and relevance criteria.
-	</p>
-
-	{#if step === 1}
-		<!-- Step 1: Basic Info -->
-		<div class="mt-8 space-y-6">
-			<div>
-				<div class="flex items-center gap-1.5 mb-1">
-					<label for="name" class="block text-sm font-medium text-zinc-700">Project Name</label>
-					<Tooltip text="A short, human-readable title. Shown in the sidebar and on exports. You can rename it later in project settings.">
-						<Info class="h-3.5 w-3.5" />
-					</Tooltip>
-				</div>
-				<Input
-					id="name"
-					bind:value={name}
-					placeholder="Algorithmic Bias in Criminal Justice"
+<form
+	class="max-w-[680px]"
+	onsubmit={(event) => {
+		event.preventDefault();
+		void create(ai);
+	}}
+>
+	<Section i={1}>
+		<div class="space-y-6 border-t border-line pt-6">
+			<TextField label="Name" bind:value={name} placeholder="Biorefinery process pathways" autocomplete="off" />
+			<TextArea
+				label="What is it about?"
+				bind:value={description}
+				rows={6}
+				placeholder="Conversion of lignocellulosic biomass into fuels and chemicals. Studies with a described process belong: simulations, techno-economic assessments, experiments with yields. Farming, logistics and policy papers don’t."
+				hint="A few sentences: the topic, what belongs, and what doesn’t. The more specific, the better screening works."
+			/>
+			{#if !ai}
+				<TextArea
+					label="Keywords (optional)"
+					bind:value={keywords}
+					rows={2}
+					placeholder="biorefinery, process simulation, superstructure optimisation"
+					hint="Separate them with commas. Journal and publisher searches look for these."
 				/>
-				<p class="mt-1 text-xs text-zinc-400">
-					Keep it short and specific — this is how you'll recognize the project in your list.
-				</p>
-			</div>
-
-			<div>
-				<div class="flex items-center gap-1.5 mb-1">
-					<label for="description" class="block text-sm font-medium text-zinc-700">Research Domain</label>
-					<Tooltip text="Describe what you're studying in 3–5 sentences. Include the topic, the populations or settings that matter, and what you'd consider in-scope vs. out-of-scope. This exact text is fed to the AI to generate your keywords, analysis dimensions, and relevance criteria — specificity here directly improves screening quality.">
-						<Info class="h-3.5 w-3.5" />
-					</Tooltip>
-				</div>
-				<Textarea
-					id="description"
-					bind:value={description}
-					placeholder={descriptionPlaceholder}
-					rows={8}
-				/>
-				<p class="mt-1 text-xs text-zinc-400">
-					More detail = better AI-generated keywords and criteria.
-				</p>
-
-				<button
-					type="button"
-					onclick={() => (showHint = !showHint)}
-					class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-700"
-				>
-					<ChevronDown class="h-3.5 w-3.5 transition-transform {showHint ? 'rotate-180' : ''}" />
-					Not sure what to write?
-				</button>
-				{#if showHint}
-					<div class="mt-2 rounded-md border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900/40">
-						<p class="font-medium text-zinc-700 dark:text-zinc-200 mb-1.5">Try covering these three things:</p>
-						<ol class="list-decimal list-inside space-y-1">
-							<li>What phenomenon, technology, or intervention are you studying?</li>
-							<li>Which populations, regions, or settings matter for your review?</li>
-							<li>What types of studies count as in-scope vs. out-of-scope?</li>
-						</ol>
-					</div>
-				{/if}
-			</div>
-
-			{#if error}
-				<p class="text-sm text-red-600">{error}</p>
 			{/if}
 
-			<Button onclick={createAndSetup} disabled={!name.trim() || !description.trim()}>
-				<Sparkles class="mr-2 h-4 w-4" />
-				Generate Project Setup with AI
-			</Button>
-		</div>
+			{#if error}<p class="max-w-[68ch] text-[13px] text-neg" role="alert">{error}</p>{/if}
 
-	{:else if step === 2}
-		<!-- Step 2: Generating -->
-		<div class="mt-12 flex flex-col items-center justify-center py-12">
-			<Loader2 class="h-8 w-8 animate-spin text-zinc-400" />
-			<p class="mt-4 text-sm text-zinc-500">AI is analyzing your research domain...</p>
-			<p class="mt-1 text-xs text-zinc-400">Generating keywords, analysis dimensions, and relevance criteria</p>
-		</div>
-
-	{:else if step === 3 && setupResult}
-		<!-- Step 3: Review -->
-		<div class="mt-8 space-y-6">
-			<Card class="p-5">
-				<div class="flex items-center gap-1.5">
-					<h3 class="font-semibold text-zinc-900">Relevance Definition</h3>
-					<Tooltip text="Used in every AI screening prompt. You can edit this later in Settings if screening results drift from what you want.">
-						<Info class="h-3.5 w-3.5" />
-					</Tooltip>
-				</div>
-				<p class="mt-2 text-sm text-zinc-600">{setupResult.relevanceDefinition}</p>
-			</Card>
-
-			<Card class="p-5">
-				<div class="flex items-center gap-1.5">
-					<h3 class="font-semibold text-zinc-900">Generated Keywords ({setupResult.keywords.length})</h3>
-					<Tooltip text="These seed your OpenAlex searches and will be extended as new papers are discovered. You can add, remove, or edit keywords any time from the Keywords page.">
-						<Info class="h-3.5 w-3.5" />
-					</Tooltip>
-				</div>
-				<div class="mt-3 flex flex-wrap gap-2">
-					{#each setupResult.keywords as keyword}
-						<Badge variant="secondary">{keyword}</Badge>
-					{/each}
-				</div>
-			</Card>
-
-			<Card class="p-5">
-				<div class="flex items-center gap-1.5">
-					<h3 class="font-semibold text-zinc-900">Analysis Dimensions ({setupResult.dimensions.length})</h3>
-					<Tooltip text="The columns of your cross-reference matrix. These also drive the Analysis dashboard — the AI will tag each paper against these dimensions during metadata extraction.">
-						<Info class="h-3.5 w-3.5" />
-					</Tooltip>
-				</div>
-				<div class="mt-3 space-y-3">
-					{#each setupResult.dimensions as dim}
-						<div class="rounded-lg border border-zinc-100 p-3">
-							<div class="flex items-center gap-2">
-								<Badge variant="outline">{dim.name}</Badge>
-								<span class="text-sm font-medium text-zinc-700">{dim.label}</span>
-							</div>
-							{#if dim.description}
-								<p class="mt-1 text-xs text-zinc-500">{dim.description}</p>
-							{/if}
-						</div>
-					{/each}
-				</div>
-			</Card>
-
-			<Card class="p-5">
-				<div class="flex items-center gap-1.5">
-					<h3 class="font-semibold text-zinc-900">Relevance Criteria</h3>
-					<Tooltip text="Explicit include/exclude rules the AI follows while screening papers. The more specific these are, the more consistent your screening decisions will be.">
-						<Info class="h-3.5 w-3.5" />
-					</Tooltip>
-				</div>
-				<div class="mt-3 grid gap-4 sm:grid-cols-2">
-					<div>
-						<h4 class="text-sm font-medium text-green-700 mb-2">Relevant if:</h4>
-						<ul class="space-y-1">
-							{#each setupResult.relevanceCriteria.relevant as c}
-								<li class="flex items-start gap-2 text-sm text-zinc-600">
-									<Check class="mt-0.5 h-4 w-4 shrink-0 text-green-500" />
-									{c}
-								</li>
-							{/each}
-						</ul>
-					</div>
-					<div>
-						<h4 class="text-sm font-medium text-red-700 mb-2">NOT relevant if:</h4>
-						<ul class="space-y-1">
-							{#each setupResult.relevanceCriteria.notRelevant as c}
-								<li class="flex items-start gap-2 text-sm text-zinc-600">
-									<X class="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
-									{c}
-								</li>
-							{/each}
-						</ul>
-					</div>
-				</div>
-			</Card>
-
-			<div class="flex items-center gap-3">
-				<Button onclick={finalize}>
-					<Check class="mr-2 h-4 w-4" />
-					Looks Good — Start Using Project
-				</Button>
-				<Button variant="outline" onclick={createAndSetup}>
-					<Sparkles class="mr-2 h-4 w-4" />
-					Re-generate
-				</Button>
+			<div class="flex flex-wrap items-center gap-2">
+				{#if ai}
+					<Button type="submit" variant="primary" disabled={!ready || working !== null} loading={working === 'ai'}>
+						{#if working !== 'ai'}<Sparkles strokeWidth={1.75} />{/if}
+						{working === 'ai' ? `${aiLabel} is setting it up…` : error ? 'Try again' : `Set up with ${aiLabel}`}
+					</Button>
+					<Button variant="ghost" onclick={() => create(false)} disabled={!ready || working !== null} loading={working === 'plain'}>
+						{error ? 'Continue without AI' : 'Create without AI'}
+					</Button>
+				{:else}
+					<Button type="submit" variant="primary" disabled={!ready} loading={working !== null}>Create project</Button>
+				{/if}
 			</div>
+			{#if ai}
+				<p class="max-w-[60ch] text-[12.5px] text-fg-3">
+					{aiLabel} suggests keywords, criteria for what belongs, and dimensions to compare papers by. It takes about half a minute, and you check everything afterwards.
+				</p>
+			{:else}
+				<AiOff text="AI can suggest keywords and criteria from your description." />
+			{/if}
 		</div>
+	</Section>
+</form>
 
-	{:else if step === 4}
-		<div class="mt-12 flex flex-col items-center justify-center py-12">
-			<Loader2 class="h-8 w-8 animate-spin text-zinc-400" />
-			<p class="mt-4 text-sm text-zinc-500">Setting up your project...</p>
+<div class="mt-12 max-w-[680px]">
+	<Section i={2} title="Or start from a protocol file" description="A file exported from a ResearchQ search plan: it brings the criteria, dimensions, keywords and searches with it.">
+		<input bind:this={fileInput} type="file" accept=".json,application/json" class="hidden" onchange={importFile} />
+		<div class="border-t border-line pt-6">
+			<Button onclick={() => fileInput?.click()} loading={importing}>
+				{#if !importing}<FileUp strokeWidth={1.75} />{/if}
+				Choose a file
+			</Button>
+			{#if importError}<p class="mt-3 max-w-[68ch] text-[13px] text-neg" role="alert">{importError}</p>{/if}
 		</div>
-	{/if}
+	</Section>
 </div>

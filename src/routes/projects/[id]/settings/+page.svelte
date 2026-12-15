@@ -1,211 +1,141 @@
 <script lang="ts">
-	import { page } from '$app/stores';
-	import { onMount } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import Plus from 'lucide-svelte/icons/plus';
+	import Sparkles from 'lucide-svelte/icons/sparkles';
+	import Trash2 from 'lucide-svelte/icons/trash-2';
+	import { invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import { api, attempt } from '$lib/api';
+	import { plural } from '$lib/format';
+	import AiOff from '$lib/components/AiOff.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Textarea from '$lib/components/ui/Textarea.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import Card from '$lib/components/ui/Card.svelte';
-	import { ArrowLeft, Save, Sparkles, Plus, Trash2, GripVertical, Loader2 } from 'lucide-svelte';
+	import { confirm } from '$lib/components/ui/confirm.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
+	import TextArea from '$lib/components/ui/TextAreaField.svelte';
+	import TextField from '$lib/components/ui/TextField.svelte';
 
-	const projectId = $page.params.id;
+	let { data } = $props();
+	const address = $derived(`/api/projects/${data.project.id}`);
+	const ai = $derived(!!page.data.capabilities?.ai);
 
-	let project = $state<any>(null);
-	let dimensions = $state<any[]>([]);
-	let projectKeywords = $state<any[]>([]);
-	let loading = $state(true);
-	let saving = $state(false);
-	let regenerating = $state(false);
-	let message = $state('');
-
-	// Editable fields
-	let editName = $state('');
-	let editDescription = $state('');
-	let editRelevanceDefinition = $state('');
-	let newDimName = $state('');
-	let newDimLabel = $state('');
-	let newDimDescription = $state('');
-
-	onMount(async () => {
-		const res = await fetch(`/api/projects/${projectId}`);
-		const data = await res.json();
-		project = data.project;
-		dimensions = data.dimensions || [];
-		projectKeywords = data.keywords || [];
-		editName = project.name;
-		editDescription = project.description;
-		editRelevanceDefinition = project.relevanceDefinition || '';
-		loading = false;
+	const lines = (text: string) => text.split('\n').map((l) => l.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
+	let form = $derived({
+		name: data.project.name,
+		description: data.project.description,
+		definition: data.project.relevanceDefinition ?? '',
+		relevant: data.criteria.relevant.join('\n'),
+		notRelevant: data.criteria.notRelevant.join('\n')
 	});
-
-	async function saveProject() {
+	let saving = $state(false);
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
 		saving = true;
-		await fetch(`/api/projects/${projectId}`, {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				name: editName,
-				description: editDescription,
-				relevanceDefinition: editRelevanceDefinition
+		const saved = await attempt(() =>
+			api('PATCH', address, {
+				name: form.name,
+				description: form.description,
+				relevanceDefinition: form.definition,
+				relevanceCriteria: { relevant: lines(form.relevant), notRelevant: lines(form.notRelevant) }
 			})
-		});
-		saving = false;
-		message = 'Saved!';
-		setTimeout(() => (message = ''), 2000);
-	}
-
-	async function regenerateSetup() {
-		regenerating = true;
-		const res = await fetch(`/api/projects/${projectId}/setup`, { method: 'POST' });
-		const data = await res.json();
-		if (data.setup) {
-			dimensions = data.setup.dimensions;
-			editRelevanceDefinition = data.setup.relevanceDefinition;
-			// Reload keywords
-			const kwRes = await fetch(`/api/projects/${projectId}`);
-			const kwData = await kwRes.json();
-			projectKeywords = kwData.keywords || [];
+		);
+		if (saved) {
+			await invalidateAll();
+			toast.success('Saved');
 		}
-		regenerating = false;
+		saving = false;
 	}
 
-	async function addDimension() {
-		if (!newDimName.trim() || !newDimLabel.trim()) return;
-		await fetch(`/api/projects/${projectId}/dimensions`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				name: newDimName.trim(),
-				label: newDimLabel.trim(),
-				description: newDimDescription.trim(),
-				position: dimensions.length
-			})
+	let suggesting = $state(false);
+	async function suggest() {
+		const sure = await confirm({
+			title: 'Let the AI suggest a setup?',
+			body: 'It works from the saved description. The criteria and dimensions below are replaced, and new keywords are added. Papers and decisions stay as they are.',
+			action: 'Suggest'
 		});
-		// Reload
-		const res = await fetch(`/api/projects/${projectId}/dimensions`);
-		const data = await res.json();
-		dimensions = data.dimensions;
-		newDimName = '';
-		newDimLabel = '';
-		newDimDescription = '';
+		if (!sure) return;
+		suggesting = true;
+		if (await attempt(() => api('POST', `${address}/setup`))) {
+			await invalidateAll();
+			toast.success('New suggestions are in place');
+		}
+		suggesting = false;
 	}
 
-	async function removeDimension(dimId: string) {
-		await fetch(`/api/projects/${projectId}/dimensions?dimensionId=${dimId}`, { method: 'DELETE' });
-		dimensions = dimensions.filter((d: any) => d.id !== dimId);
+	let dimension = $state({ label: '', description: '' });
+	const key = $derived(dimension.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''));
+	const keyError = $derived(
+		dimension.label.trim() && !key
+			? 'Use some letters or digits.'
+			: data.dimensions.some((d) => d.name === key)
+				? 'There is already a dimension with this name.'
+				: ''
+	);
+	async function addDimension(event: SubmitEvent) {
+		event.preventDefault();
+		const added = await attempt(() =>
+			api('POST', `${address}/dimensions`, { name: key, ...dimension, position: data.dimensions.length })
+		);
+		if (added) {
+			dimension = { label: '', description: '' };
+			await invalidateAll();
+		}
+	}
+	async function removeDimension(id: string) {
+		await attempt(() => api('DELETE', `${address}/dimensions?dimensionId=${id}`));
+		await invalidateAll();
 	}
 </script>
 
-<div class="max-w-3xl mx-auto">
-	<a href="/projects" class="inline-flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-700 mb-6">
-		<ArrowLeft class="h-4 w-4" />
-		Back to Projects
-	</a>
+<PageHeader title="Project setup" description="What this review is about, and how papers are judged and compared." crumbs={[{ label: 'Projects', href: '/projects' }]}>
+	{#snippet actions()}
+		{#if ai}<Button onclick={suggest} loading={suggesting}>{#if !suggesting}<Sparkles strokeWidth={1.75} />{/if} Suggest with AI</Button>{/if}
+		<Button href="/search">Go to search</Button>
+	{/snippet}
+</PageHeader>
 
-	{#if loading}
-		<p class="text-sm text-zinc-500">Loading...</p>
-	{:else if project}
-		<h1 class="text-2xl font-bold text-zinc-900">Project Settings</h1>
-		<p class="mt-1 text-sm text-zinc-500">Configure the research domain, keywords, and analysis framework.</p>
-
-		<!-- Basic Info -->
-		<Card class="mt-6 p-5">
-			<h2 class="font-semibold text-zinc-900 mb-4">Basic Information</h2>
-			<div class="space-y-4">
-				<div>
-					<label for="name" class="block text-sm font-medium text-zinc-700 mb-1">Project Name</label>
-					<Input id="name" bind:value={editName} />
-				</div>
-				<div>
-					<label for="desc" class="block text-sm font-medium text-zinc-700 mb-1">Description</label>
-					<Textarea id="desc" bind:value={editDescription} rows={4} />
-				</div>
-				<div>
-					<label for="rel" class="block text-sm font-medium text-zinc-700 mb-1">Relevance Definition</label>
-					<Textarea id="rel" bind:value={editRelevanceDefinition} rows={3} />
-					<p class="mt-1 text-xs text-zinc-400">This is injected into AI prompts to define what counts as a relevant paper.</p>
-				</div>
-				<div class="flex items-center gap-3">
-					<Button onclick={saveProject} disabled={saving}>
-						<Save class="mr-2 h-4 w-4" />
-						{saving ? 'Saving...' : 'Save Changes'}
-					</Button>
-					{#if message}
-						<span class="text-sm text-green-600">{message}</span>
-					{/if}
-				</div>
+<div class="max-w-[820px] space-y-12">
+	<form onsubmit={save} class="space-y-12">
+		<Section title="About" i={1}>
+			<div class="space-y-5">
+				<TextField label="Name" bind:value={form.name} />
+				<TextArea label="Description" bind:value={form.description} rows={4} />
 			</div>
-		</Card>
-
-		<!-- Analysis Dimensions -->
-		<Card class="mt-6 p-5">
-			<div class="flex items-center justify-between mb-4">
-				<h2 class="font-semibold text-zinc-900">Analysis Dimensions ({dimensions.length})</h2>
-				<Button variant="outline" onclick={regenerateSetup} disabled={regenerating}>
-					{#if regenerating}
-						<Loader2 class="mr-2 h-4 w-4 animate-spin" />
-						Regenerating...
-					{:else}
-						<Sparkles class="mr-2 h-4 w-4" />
-						Re-generate with AI
-					{/if}
-				</Button>
-			</div>
-
-			<div class="space-y-2">
-				{#each dimensions as dim}
-					<div class="flex items-center gap-3 rounded-lg border border-zinc-100 p-3">
-						<GripVertical class="h-4 w-4 text-zinc-300 shrink-0" />
-						<div class="flex-1 min-w-0">
-							<div class="flex items-center gap-2">
-								<Badge variant="outline">{dim.name}</Badge>
-								<span class="text-sm font-medium text-zinc-700">{dim.label}</span>
-							</div>
-							{#if dim.description}
-								<p class="mt-0.5 text-xs text-zinc-500 truncate">{dim.description}</p>
-							{/if}
-						</div>
-						<button
-							onclick={() => removeDimension(dim.id)}
-							class="rounded p-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
-						>
-							<Trash2 class="h-4 w-4" />
-						</button>
-					</div>
-				{/each}
-			</div>
-
-			<!-- Add new dimension -->
-			<div class="mt-4 rounded-lg border border-dashed border-zinc-300 p-4">
-				<h4 class="text-sm font-medium text-zinc-700 mb-3">Add Dimension</h4>
-				<div class="grid gap-3 sm:grid-cols-3">
-					<Input bind:value={newDimName} placeholder="name (snake_case)" />
-					<Input bind:value={newDimLabel} placeholder="Label" />
-					<Input bind:value={newDimDescription} placeholder="Description (optional)" />
+		</Section>
+		<Section title="What belongs" description="The rules AI screening follows, and a reminder for your own." i={2}>
+			<div class="space-y-5">
+				<TextArea label="In one or two sentences" bind:value={form.definition} rows={3} placeholder="A paper belongs if…" />
+				<div class="grid gap-5 md:grid-cols-2">
+					<TextArea label="Include a paper if it" bind:value={form.relevant} rows={7} hint="One rule per line" placeholder="Reports a conversion step with yields" />
+					<TextArea label="Leave a paper out if it" bind:value={form.notRelevant} rows={7} hint="One rule per line" placeholder="Covers only farming or logistics" />
 				</div>
-				<Button variant="outline" class="mt-3" onclick={addDimension} disabled={!newDimName || !newDimLabel}>
-					<Plus class="mr-2 h-4 w-4" />
-					Add Dimension
-				</Button>
+				<Button type="submit" variant="primary" loading={saving} disabled={!form.name.trim() || !form.description.trim()}>Save changes</Button>
 			</div>
-		</Card>
+		</Section>
+	</form>
 
-		<!-- Keywords -->
-		<Card class="mt-6 p-5">
-			<h2 class="font-semibold text-zinc-900 mb-4">Keywords ({projectKeywords.length})</h2>
-			<div class="flex flex-wrap gap-2">
-				{#each projectKeywords as kw}
-					<Badge variant={kw.isBaseKeyword ? 'default' : 'secondary'}>
-						{kw.term}
-						{#if kw.relevanceScore != null}
-							<span class="ml-1 opacity-60">({Math.round(kw.relevanceScore * 100)}%)</span>
-						{/if}
-					</Badge>
-				{/each}
+	<Section title="Dimensions" description="What you compare papers by. Each becomes a column in the matrix and a chart in Analysis, filled in by AI screening." i={3} flush>
+		{#each data.dimensions as item (item.id)}
+			<div class="row flex items-start justify-between gap-6 py-3">
+				<div class="min-w-0">
+					<p class="text-[14px] font-medium">{item.label}</p>
+					{#if item.description}<p class="max-w-[76ch] text-[12.5px] text-fg-3">{item.description}</p>{/if}
+				</div>
+				<Button size="icon-sm" variant="danger" aria-label="Remove {item.label}" onclick={() => removeDimension(item.id)}><Trash2 strokeWidth={1.75} /></Button>
 			</div>
-			<p class="mt-3 text-xs text-zinc-400">
-				Manage keywords on the <a href="/keywords" class="underline">Keywords page</a>. Base keywords are shown in dark.
-			</p>
-		</Card>
-	{/if}
+		{/each}
+		<form onsubmit={addDimension} class="mt-2 flex flex-wrap items-start gap-2 border-t border-line pt-5">
+			<TextField class="w-52" label="New dimension" placeholder="Feedstock" bind:value={dimension.label} error={keyError} />
+			<TextField class="min-w-60 flex-1" label="What it records" placeholder="Main biomass used, e.g. rice straw; bagasse" bind:value={dimension.description} />
+			<Button type="submit" class="mt-[25px] h-9" disabled={!key || !!keyError}><Plus strokeWidth={1.75} /> Add</Button>
+		</form>
+	</Section>
+
+	<Section title="Keywords" i={4}>
+		{#snippet actions()}<Button size="sm" href="/keywords">Edit keywords</Button>{/snippet}
+		<p class="text-[13px] text-fg-2">
+			{data.keywordCount === 0 ? 'None yet. Journal and publisher searches need some.' : `${plural(data.keywordCount, 'keyword')} used by searches without their own terms.`}
+		</p>
+	</Section>
+	{#if !ai}<AiOff text="AI can suggest criteria, dimensions and keywords from the description." />{/if}
 </div>

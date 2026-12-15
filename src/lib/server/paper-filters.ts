@@ -3,14 +3,31 @@
  * export always contains exactly what the matrix shows for the same filters.
  */
 
-import { and, eq, gte, inArray, lte, type SQL } from 'drizzle-orm';
+import {
+	and,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	lte,
+	ne,
+	notInArray,
+	or,
+	type SQL
+} from 'drizzle-orm';
+import { PAPER_ACCESS, type PaperAccess } from '$lib/papers';
 import { db } from './db';
-import { papers, paperJournals, journals, paperKeywords, keywords } from './db/schema';
+import { papers, paperFiles, paperJournals, journals, paperKeywords, keywords } from './db/schema';
 import { containsInsensitive } from './db/helpers';
 
 export interface PaperFilters {
 	projectId: string;
 	relevantOnly?: boolean;
+	screening?: 'included' | 'excluded' | 'unscreened';
+	/** Whether the paper's PDF is in the library, or could not be downloaded. */
+	pdf?: 'saved' | 'missing' | 'failed';
+	access?: PaperAccess;
 	search?: string;
 	yearMin?: number;
 	yearMax?: number;
@@ -23,6 +40,10 @@ export interface PaperFilters {
 	jobId?: string;
 }
 
+function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
+	return allowed.find((a) => a === value);
+}
+
 function optionalInt(value: string | null): number | undefined {
 	if (!value) return undefined;
 	const n = parseInt(value, 10);
@@ -33,6 +54,9 @@ export function parsePaperFilters(projectId: string, params: URLSearchParams): P
 	return {
 		projectId,
 		relevantOnly: params.get('relevant') === 'true',
+		screening: oneOf(params.get('screening'), ['included', 'excluded', 'unscreened']),
+		pdf: oneOf(params.get('pdf'), ['saved', 'missing', 'failed']),
+		access: oneOf(params.get('access'), PAPER_ACCESS),
 		search: params.get('search')?.trim() || undefined,
 		yearMin: optionalInt(params.get('yearMin')),
 		yearMax: optionalInt(params.get('yearMax')),
@@ -44,10 +68,31 @@ export function parsePaperFilters(projectId: string, params: URLSearchParams): P
 	};
 }
 
+/** Papers OpenAlex said nothing about match none of these, rather than being guessed at. */
+export function accessCondition(access: PaperAccess): SQL {
+	if (access === 'closed') return eq(papers.oaStatus, 'closed');
+	if (access === 'open') return ne(papers.oaStatus, 'closed');
+	return or(eq(papers.hasOpenalexPdf, true), isNotNull(papers.pdfUrl))!;
+}
+
 export function buildPaperWhere(filters: PaperFilters): SQL | undefined {
 	const conditions: SQL[] = [eq(papers.projectId, filters.projectId)];
 
-	if (filters.relevantOnly) conditions.push(eq(papers.isRelevant, true));
+	if (filters.relevantOnly || filters.screening === 'included') {
+		conditions.push(eq(papers.isRelevant, true));
+	}
+	if (filters.screening === 'excluded') conditions.push(eq(papers.isRelevant, false));
+	if (filters.screening === 'unscreened') conditions.push(isNull(papers.isRelevant));
+	if (filters.pdf) {
+		const withStatus = db
+			.select({ id: paperFiles.paperId })
+			.from(paperFiles)
+			.where(eq(paperFiles.status, filters.pdf === 'failed' ? 'failed' : 'downloaded'));
+		conditions.push(
+			filters.pdf === 'missing' ? notInArray(papers.id, withStatus) : inArray(papers.id, withStatus)
+		);
+	}
+	if (filters.access) conditions.push(accessCondition(filters.access));
 	if (filters.search) conditions.push(containsInsensitive(papers.title, filters.search));
 	if (filters.yearMin !== undefined) conditions.push(gte(papers.publicationYear, filters.yearMin));
 	if (filters.yearMax !== undefined) conditions.push(lte(papers.publicationYear, filters.yearMax));

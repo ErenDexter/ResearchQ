@@ -1,253 +1,152 @@
 <script lang="ts">
-	import { getProjectId } from '$lib/current-project';
-	import { onMount } from 'svelte';
-	import Card from '$lib/components/ui/Card.svelte';
+	import Sparkles from 'lucide-svelte/icons/sparkles';
+	import { page } from '$app/state';
+	import { api, messageOf } from '$lib/api';
+	import { plural } from '$lib/format';
+	import { plainTitle } from '$lib/papers';
+	import AiOff from '$lib/components/AiOff.svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import { Brain, Users, TrendingUp, AlertTriangle, Copy, Loader2, RefreshCw } from 'lucide-svelte';
+	import Empty from '$lib/components/ui/Empty.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
+	import Sparkline from '$lib/components/ui/Sparkline.svelte';
+	import Status from '$lib/components/ui/Status.svelte';
 
-	let authorData = $state<any>(null);
-	let trendData = $state<any>(null);
-	let gapData = $state<any>(null);
-	let duplicateData = $state<any>(null);
-	let loading = $state(true);
-	let loadingGaps = $state(false);
-	let maxYearCount = $derived(
-		trendData?.yearlyPaperCounts?.length
-			? Math.max(...trendData.yearlyPaperCounts.map((y: any) => y.count), 1)
-			: 1
-	);
+	let { data } = $props();
+	const capabilities = $derived(page.data.capabilities!);
 
-
-	onMount(async () => {
-		const projectId = getProjectId();
-		if (!projectId) { loading = false; return; }
-
-		// Load non-LLM sections first (fast)
-		const [authRes, trendRes, dupRes] = await Promise.all([
-			fetch(`/api/projects/${projectId}/intelligence?section=authors`),
-			fetch(`/api/projects/${projectId}/intelligence?section=trends`),
-			fetch(`/api/projects/${projectId}/intelligence?section=duplicates`)
-		]);
-
-		authorData = await authRes.json();
-		trendData = await trendRes.json();
-		duplicateData = await dupRes.json();
+	let gaps = $state<{ gaps: string[]; suggestions: string[] } | null>(null);
+	let gapError = $state('');
+	let loading = $state(false);
+	async function findGaps() {
+		loading = true;
+		gapError = '';
+		try {
+			gaps = await api('GET', `/api/projects/${page.data.currentProjectId}/intelligence?section=gaps`);
+		} catch (err) {
+			gapError = messageOf(err);
+		}
 		loading = false;
-	});
-
-	async function loadGapAnalysis() {
-		const projectId = getProjectId();
-		if (!projectId) return;
-		loadingGaps = true;
-		const res = await fetch(`/api/projects/${projectId}/intelligence?section=gaps`);
-		gapData = await res.json();
-		loadingGaps = false;
 	}
+
+	/** Every keyword on the same span of years, with zeros where it doesn't appear. */
+	const trends = $derived.by(() => {
+		const rows = data.trends.keywordTrends.slice(0, 12);
+		const years = rows.flatMap((r) => r.years.map((y) => y.year)).filter(Boolean);
+		if (years.length === 0) return null;
+		const last = Math.max(...years);
+		const first = Math.max(Math.min(...years), last - 24);
+		return {
+			first,
+			last,
+			rows: rows.map((r) => {
+				const counts = new Map(r.years.map((y) => [y.year, y.count]));
+				const values = Array.from({ length: last - first + 1 }, (_, i) => counts.get(first + i) ?? 0);
+				return { keyword: r.keyword, values, total: r.years.reduce((n, y) => n + y.count, 0) };
+			})
+		};
+	});
+	// One shared paper is not a pattern.
+	const pairs = $derived(data.authorNetwork.coAuthorPairs.filter((p) => p.sharedPapers > 1).slice(0, 12));
+	const authors = $derived.by(() => {
+		const repeat = data.authorNetwork.authors.filter((a) => a.paperCount > 1);
+		return (repeat.length > 0 ? repeat : data.authorNetwork.authors).slice(0, 12);
+	});
+	const empty = $derived(data.authorNetwork.authors.length === 0 && !trends && data.duplicates.length === 0);
 </script>
 
-<div class="space-y-8">
-	<div>
-		<h1 class="text-2xl font-bold text-zinc-900">Research Intelligence</h1>
-		<p class="mt-1 text-sm text-zinc-500">
-			Author networks, trends, gap analysis, and duplicate detection
-		</p>
+<PageHeader title="Intelligence" description="Who leads this field, where it is heading, and what your review may be missing." />
+
+{#if empty}
+	<div class="border-t border-line">
+		<Empty glyph="calm" title="Nothing to read into yet" body="This page looks for patterns in the papers you include. Come back when there are some.">
+			<Button href="/papers?screening=unscreened">Screen papers</Button>
+		</Empty>
 	</div>
-
-	{#if loading}
-		<div class="flex items-center justify-center py-12">
-			<Loader2 class="h-8 w-8 animate-spin text-zinc-400" />
-		</div>
-	{:else}
-		<!-- Author Network -->
-		{#if authorData}
-			<Card class="p-6">
-				<div class="flex items-center gap-2 mb-4">
-					<Users class="h-5 w-5 text-zinc-500" />
-					<h2 class="text-lg font-semibold text-zinc-900">Prolific Authors</h2>
-				</div>
-
-				{#if authorData.authors?.length > 0}
-					<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-						{#each authorData.authors.slice(0, 12) as author}
-							<div class="rounded-lg border border-zinc-100 p-3">
-								<p class="font-medium text-zinc-900 text-sm">{author.name}</p>
-								{#if author.affiliation}
-									<p class="text-xs text-zinc-500 mt-0.5">{author.affiliation}</p>
-								{/if}
-								<div class="mt-2 flex items-center gap-2">
-									<Badge variant="outline">{author.paperCount} papers</Badge>
-								</div>
-								{#if author.topKeywords?.length > 0}
-									<div class="mt-2 flex flex-wrap gap-1">
-										{#each author.topKeywords.slice(0, 3) as kw}
-											<Badge variant="secondary" class="text-xs">{kw}</Badge>
-										{/each}
-									</div>
-								{/if}
-							</div>
-						{/each}
-					</div>
-				{:else}
-					<p class="text-sm text-zinc-500">No author data available yet.</p>
+{:else}
+	<div class="space-y-12">
+		<Section title="Gaps" description="Where the AI sees thin coverage in your included papers, and what to search for next." i={1}>
+			{#snippet actions()}
+				{#if capabilities.ai}
+					<Button size="sm" onclick={findGaps} {loading}>{#if !loading}<Sparkles strokeWidth={1.75} />{/if} {gaps ? 'Look again' : 'Look for gaps'}</Button>
 				{/if}
-
-				{#if authorData.coAuthorPairs?.length > 0}
-					<div class="mt-6">
-						<h3 class="text-sm font-semibold text-zinc-700 mb-3">Top Co-Author Pairs</h3>
-						<div class="space-y-2">
-							{#each authorData.coAuthorPairs.slice(0, 10) as pair}
-								<div class="flex items-center gap-2 text-sm">
-									<span class="text-zinc-700">{pair.author1}</span>
-									<span class="text-zinc-400">&</span>
-									<span class="text-zinc-700">{pair.author2}</span>
-									<Badge variant="outline" class="ml-auto">{pair.sharedPapers} papers</Badge>
-								</div>
-							{/each}
+			{/snippet}
+			{#if !capabilities.ai}
+				<AiOff text="This needs AI, which is off." />
+			{:else if gapError}
+				<p class="max-w-[72ch] text-[13px] text-neg">{gapError}</p>
+			{:else if !gaps}
+				<p class="text-[13px] text-fg-3">{loading ? `${capabilities.aiLabel} is looking at your coverage…` : 'Takes a few seconds. Treat the answer as ideas to check, not as findings.'}</p>
+			{:else if gaps.gaps.length + gaps.suggestions.length === 0}
+				<p class="text-[13px] text-fg-3">Include some papers first, so there is coverage to look at.</p>
+			{:else}
+				<div class="grid gap-x-10 gap-y-6 md:grid-cols-2">
+					{#each [{ title: 'Thin coverage', items: gaps.gaps }, { title: 'Try next', items: gaps.suggestions }] as column (column.title)}
+						<div>
+							<p class="eyebrow mb-2">{column.title}</p>
+							<ul class="space-y-2.5 text-[13.5px] text-fg-2">{#each column.items as item (item)}<li class="max-w-[60ch]">{item}</li>{/each}</ul>
 						</div>
-					</div>
-				{/if}
-			</Card>
-		{/if}
-
-		<!-- Trends -->
-		{#if trendData}
-			<Card class="p-6">
-				<div class="flex items-center gap-2 mb-4">
-					<TrendingUp class="h-5 w-5 text-zinc-500" />
-					<h2 class="text-lg font-semibold text-zinc-900">Research Trends</h2>
+					{/each}
 				</div>
-
-				{#if trendData.yearlyPaperCounts?.length > 0}
-					<div class="mb-6">
-						<h3 class="text-sm font-semibold text-zinc-700 mb-3">Papers per Year</h3>
-						<div class="space-y-1.5">
-							{#each trendData.yearlyPaperCounts as yearData}
-								<div class="flex items-center gap-3">
-									<span class="w-12 text-right text-xs font-medium text-zinc-600">{yearData.year}</span>
-									<div class="flex-1 h-5 rounded bg-zinc-100">
-										<div
-											class="h-5 rounded bg-zinc-700 flex items-center px-2 text-xs text-white font-medium"
-											style="width: {(yearData.count / maxYearCount) * 100}%"
-										>
-											{yearData.count}
-										</div>
-									</div>
-								</div>
-							{/each}
-						</div>
-					</div>
-				{/if}
-
-				{#if trendData.keywordTrends?.length > 0}
-					<h3 class="text-sm font-semibold text-zinc-700 mb-3">Top Keyword Trends</h3>
-					<div class="space-y-2">
-						{#each trendData.keywordTrends.slice(0, 8) as trend}
-							<div class="flex items-center gap-3">
-								<span class="text-sm text-zinc-700 w-40 truncate font-medium">{trend.keyword}</span>
-								<div class="flex gap-1 flex-1">
-									{#each trend.years as yearEntry}
-										<Badge variant="outline" class="text-xs">
-											{yearEntry.year}: {yearEntry.count}
-										</Badge>
-									{/each}
-								</div>
-							</div>
-						{/each}
-					</div>
-				{:else}
-					<p class="text-sm text-zinc-500">No trend data available yet.</p>
-				{/if}
-			</Card>
-		{/if}
-
-		<!-- Gap Analysis (LLM-powered, loaded on demand) -->
-		<Card class="p-6">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-2">
-					<AlertTriangle class="h-5 w-5 text-zinc-500" />
-					<h2 class="text-lg font-semibold text-zinc-900">Gap Analysis</h2>
-				</div>
-				{#if !gapData}
-					<Button variant="outline" onclick={loadGapAnalysis} disabled={loadingGaps}>
-						{#if loadingGaps}
-							<Loader2 class="mr-2 h-4 w-4 animate-spin" />
-							Analyzing...
-						{:else}
-							<Brain class="mr-2 h-4 w-4" />
-							Run AI Analysis
-						{/if}
-					</Button>
-				{:else}
-					<Button variant="ghost" onclick={loadGapAnalysis} disabled={loadingGaps}>
-						<RefreshCw class="mr-2 h-4 w-4" />
-						Refresh
-					</Button>
-				{/if}
-			</div>
-
-			{#if gapData}
-				{#if gapData.gaps?.length > 0}
-					<div class="mb-4">
-						<h3 class="text-sm font-semibold text-zinc-700 mb-2">Identified Gaps</h3>
-						<ul class="space-y-2">
-							{#each gapData.gaps as gap}
-								<li class="flex items-start gap-2 text-sm text-zinc-600">
-									<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-									{gap}
-								</li>
-							{/each}
-						</ul>
-					</div>
-				{/if}
-
-				{#if gapData.suggestions?.length > 0}
-					<div>
-						<h3 class="text-sm font-semibold text-zinc-700 mb-2">Suggestions</h3>
-						<ul class="space-y-2">
-							{#each gapData.suggestions as suggestion}
-								<li class="flex items-start gap-2 text-sm text-zinc-600">
-									<Brain class="mt-0.5 h-4 w-4 shrink-0 text-blue-500" />
-									{suggestion}
-								</li>
-							{/each}
-						</ul>
-					</div>
-				{/if}
-			{:else if !loadingGaps}
-				<p class="text-sm text-zinc-500">Click "Run AI Analysis" to identify research gaps and get suggestions for expanding your review.</p>
 			{/if}
-		</Card>
+		</Section>
 
-		<!-- Duplicates -->
-		{#if duplicateData}
-			<Card class="p-6">
-				<div class="flex items-center gap-2 mb-4">
-					<Copy class="h-5 w-5 text-zinc-500" />
-					<h2 class="text-lg font-semibold text-zinc-900">Potential Duplicates</h2>
+		{#if trends}
+			<Section title="Keywords over time" description="Papers per year for the most common keywords, {trends.first}–{trends.last}." i={2}>
+				<div class="grid gap-x-10 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+					{#each trends.rows as row (row.keyword)}
+						<a href="/papers?keyword={encodeURIComponent(row.keyword)}" class="group block">
+							<span class="mb-1.5 flex items-baseline justify-between gap-3 text-[13px]">
+								<span class="truncate text-fg-2 transition-colors group-hover:text-accent">{row.keyword}</span>
+								<span class="num text-[12px] text-fg-3">{row.total}</span>
+							</span>
+							<Sparkline values={row.values} label="{row.keyword}: {plural(row.total, 'paper')} from {trends.first} to {trends.last}" />
+						</a>
+					{/each}
 				</div>
+			</Section>
+		{/if}
 
-				{#if duplicateData.duplicates?.length > 0}
-					<div class="space-y-3">
-						{#each duplicateData.duplicates as dup}
-							<div class="rounded-lg border border-amber-200 bg-amber-50 p-3">
-								<div class="flex items-center justify-between mb-1">
-									<Badge variant="warning">{Math.round(dup.similarity * 100)}% similar</Badge>
-								</div>
-								<p class="text-sm text-zinc-700">
-									<a href="/papers/{dup.paper1.id}" class="hover:underline">{dup.paper1.title}</a>
-								</p>
-								<p class="text-sm text-zinc-500 mt-1">vs.</p>
-								<p class="text-sm text-zinc-700">
-									<a href="/papers/{dup.paper2.id}" class="hover:underline">{dup.paper2.title}</a>
-								</p>
-							</div>
-						{/each}
+		<div class="grid gap-x-10 gap-y-12 lg:grid-cols-12">
+			<Section class="lg:col-span-7" title="Most active authors" i={3} flush>
+				{#each authors as author, i (i)}
+					<div class="row flex items-start justify-between gap-6 py-3">
+						<div class="min-w-0">
+							<a href="/search?type=author&q={encodeURIComponent(author.name)}" class="text-[14px] font-medium transition-colors hover:text-accent">{author.name}</a>
+							{#if author.affiliation}<p class="text-[12px] text-fg-3">{author.affiliation}</p>{/if}
+							{#if author.topKeywords?.length > 0}
+								<p class="mt-1.5 flex flex-wrap gap-1">{#each author.topKeywords.slice(0, 3) as keyword (keyword)}<Badge>{keyword}</Badge>{/each}</p>
+							{/if}
+						</div>
+						<span class="num shrink-0 text-[13px] text-fg-2">{plural(author.paperCount, 'paper')}</span>
+					</div>
+				{/each}
+			</Section>
+			<Section class="lg:col-span-5" title="Who writes together" i={4} flush>
+				{#each pairs as pair (pair.author1 + pair.author2)}
+					<div class="row flex justify-between gap-6 py-2.5 text-[13px]">
+						<span class="min-w-0 text-fg-2">{pair.author1} and {pair.author2}</span>
+						<span class="num shrink-0 text-fg-3">{pair.sharedPapers}</span>
 					</div>
 				{:else}
-					<p class="text-sm text-zinc-500">No duplicate papers detected.</p>
-				{/if}
-			</Card>
-		{/if}
-	{/if}
-</div>
+					<Empty compact title="No repeat pairs" body="No two authors share more than one included paper." />
+				{/each}
+			</Section>
+		</div>
+
+		<Section title="Possible duplicates" description="Papers with nearly the same title, often a preprint and its published version. Exclude one to count the study once." i={5} flush={data.duplicates.length > 0}>
+			{#each data.duplicates as pair (pair.paper1.id + pair.paper2.id)}
+				<div class="row flex items-start justify-between gap-6 py-3 text-[13.5px]">
+					<div class="min-w-0 space-y-1">
+						<a href="/papers/{pair.paper1.id}" class="block transition-colors hover:text-accent">{plainTitle(pair.paper1.title)}</a>
+						<a href="/papers/{pair.paper2.id}" class="block text-fg-2 transition-colors hover:text-accent">{plainTitle(pair.paper2.title)}</a>
+					</div>
+					<Status tone="warn" label="{Math.round(pair.similarity * 100)}% alike" />
+				</div>
+			{:else}
+				<p class="text-[13px] text-fg-3">No two papers look like the same study.</p>
+			{/each}
+		</Section>
+	</div>
+{/if}

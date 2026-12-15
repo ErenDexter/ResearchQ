@@ -46,7 +46,8 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	}
 
 	// Only these fields are editable — never id or projectId.
-	const updates: Partial<{ name: string; label: string; description: string; position: number }> = {};
+	const updates: Partial<{ name: string; label: string; description: string; position: number }> =
+		{};
 	for (const field of ['name', 'label', 'description'] as const) {
 		if (typeof body[field] === 'string') updates[field] = body[field].trim();
 	}
@@ -62,12 +63,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	await db
 		.update(projectDimensions)
 		.set(updates)
-		.where(
-			and(
-				eq(projectDimensions.id, dimensionId),
-				eq(projectDimensions.projectId, params.id)
-			)
-		);
+		.where(and(eq(projectDimensions.id, dimensionId), eq(projectDimensions.projectId, params.id)));
 
 	return json({ success: true });
 };
@@ -81,12 +77,7 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 
 	await db
 		.delete(projectDimensions)
-		.where(
-			and(
-				eq(projectDimensions.id, dimensionId),
-				eq(projectDimensions.projectId, params.id)
-			)
-		);
+		.where(and(eq(projectDimensions.id, dimensionId), eq(projectDimensions.projectId, params.id)));
 
 	return json({ success: true });
 };

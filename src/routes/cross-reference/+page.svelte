@@ -1,379 +1,143 @@
 <script lang="ts">
-	import { getProjectId } from '$lib/current-project';
-	import { onMount } from 'svelte';
-	import Card from '$lib/components/ui/Card.svelte';
+	import ChevronDown from 'lucide-svelte/icons/chevron-down';
+	import Download from 'lucide-svelte/icons/download';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { plural } from '$lib/format';
+	import { authorLine, isStated, plainTitle } from '$lib/papers';
 	import Button from '$lib/components/ui/Button.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import { Download, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Filter, ExternalLink } from 'lucide-svelte';
+	import Empty from '$lib/components/ui/Empty.svelte';
+	import FilterInput from '$lib/components/ui/FilterInput.svelte';
+	import Menu from '$lib/components/ui/Menu.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Pagination from '$lib/components/ui/Pagination.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
 
-	interface Paper {
-		id: string;
-		title: string;
-		doi: string | null;
-		publicationYear: number | null;
-		summary: string | null;
-		methodologySummary: string | null;
-		targetPopulation: string | null;
-		focusedRegion: string | null;
-		platformDomain: string | null;
-		journalName: string | null;
-		paperUrl: string | null;
-		isRelevant: boolean | null;
-		publisher: string | null;
-		authors: string[];
-		keywords: string[];
-		tags: Record<string, string>;
-	}
+	let { data } = $props();
+	const params = $derived(page.url.searchParams);
+	const exportAs = (format: string) => `/api/projects/${page.data.currentProjectId}/export?format=${format}&${data.filters}`;
 
-	let papers: Paper[] = $state([]);
-	let total = $state(0);
-	let currentPage = $state(1);
-	let loading = $state(true);
-	let expandedRow = $state<string | null>(null);
-
-	// Filters
-	let searchQuery = $state('');
-	let yearMin = $state('');
-	let yearMax = $state('');
-	let regionFilter = $state('');
-	let platformFilter = $state('');
-	let databaseFilter = $state('');
-	let keywordFilter = $state('');
-	let availableDatabases = $state<string[]>([]);
-
-	// Sort
-	let sortBy = $state('year');
-	let sortOrder = $state<'asc' | 'desc'>('desc');
-
-	const limit = 30;
-
-	let projectIdMissing = $state(false);
-	let loadError = $state('');
-
-	async function loadData() {
-		loading = true;
-		loadError = '';
-		const projectId = getProjectId();
-
-		if (!projectId) {
-			projectIdMissing = true;
-			loading = false;
-			return;
+	function addressWith(changes: Record<string, string | null>) {
+		const next = new URLSearchParams(params);
+		for (const [key, value] of Object.entries({ page: null, ...changes })) {
+			if (value) next.set(key, value);
+			else next.delete(key);
 		}
-		projectIdMissing = false;
-
-		// Load distinct databases for dropdown (only once, on first load)
-		if (availableDatabases.length === 0) {
-			try {
-				const jres = await fetch(`/api/journals?projectId=${projectId}`);
-				if (jres.ok) {
-					const journals = await jres.json();
-					const publishers = [...new Set(journals.map((j: any) => j.publisher).filter(Boolean))].sort() as string[];
-					availableDatabases = publishers;
-				}
-			} catch {
-				// non-fatal
-			}
-		}
-
-		const params = new URLSearchParams({
-			page: String(currentPage),
-			limit: String(limit),
-			sort: sortBy,
-			order: sortOrder
-		});
-		if (searchQuery) params.set('search', searchQuery);
-		if (yearMin) params.set('yearMin', yearMin);
-		if (yearMax) params.set('yearMax', yearMax);
-		if (regionFilter) params.set('region', regionFilter);
-		if (platformFilter) params.set('platform', platformFilter);
-		if (databaseFilter) params.set('database', databaseFilter);
-		if (keywordFilter) params.set('keyword', keywordFilter);
-
-		try {
-			const res = await fetch(`/api/projects/${projectId}/cross-reference?${params.toString()}`);
-			const data = await res.json().catch(() => ({}));
-			if (!res.ok) throw new Error(data.error || data.message || `Request failed (${res.status})`);
-			papers = data.papers || [];
-			total = data.total || 0;
-		} catch (e) {
-			papers = [];
-			total = 0;
-			loadError = e instanceof Error ? e.message : 'Failed to load papers';
-		} finally {
-			loading = false;
-		}
+		return `/cross-reference${next.size ? `?${next}` : ''}`;
 	}
+	const filter = (changes: Record<string, string | null>) => goto(addressWith(changes), { keepFocus: true, noScroll: true });
 
-	onMount(loadData);
+	const sort = $derived(params.get('sort') ?? 'year');
+	const order = $derived(params.get('order') ?? 'desc');
+	const sortBy = (column: string) => filter({ sort: column, order: sort === column && order === 'desc' ? 'asc' : 'desc' });
 
-	function applyFilters() {
-		currentPage = 1;
-		loadData();
-	}
-
-	function toggleSort(column: string) {
-		if (sortBy === column) {
-			sortOrder = sortOrder === 'desc' ? 'asc' : 'desc';
-		} else {
-			sortBy = column;
-			sortOrder = 'desc';
-		}
-		loadData();
-	}
-
-	function exportData(format: string) {
-		const projectId = getProjectId();
-		if (!projectId) return;
-		const params = new URLSearchParams({ format });
-		if (searchQuery) params.set('search', searchQuery);
-		if (yearMin) params.set('yearMin', yearMin);
-		if (yearMax) params.set('yearMax', yearMax);
-		if (regionFilter) params.set('region', regionFilter);
-		if (platformFilter) params.set('platform', platformFilter);
-		if (databaseFilter) params.set('database', databaseFilter);
-		if (keywordFilter) params.set('keyword', keywordFilter);
-		window.open(`/api/projects/${projectId}/export?${params.toString()}`);
-	}
-
-	const totalPages = $derived(Math.ceil(total / limit));
+	// Columns nobody has filled in yet would only add empty width.
+	const columns = $derived(
+		[
+			...data.dimensions.map((d) => ({ key: d.name, label: d.label, value: (p: (typeof data.papers)[number]) => p.tags[d.name] })),
+			{ key: 'method', label: 'Method', value: (p: (typeof data.papers)[number]) => p.methodologySummary },
+			{ key: 'studied', label: 'Studied', value: (p: (typeof data.papers)[number]) => p.targetPopulation },
+			{ key: 'region', label: 'Region', value: (p: (typeof data.papers)[number]) => p.focusedRegion },
+			{ key: 'field', label: 'Field', value: (p: (typeof data.papers)[number]) => p.platformDomain }
+		].filter((c) => data.papers.some((p) => isStated(c.value(p))))
+	);
+	const isFiltered = $derived(['search', 'yearMin', 'yearMax', 'database', 'keyword', 'region'].some((k) => params.get(k)));
+	let yearMin = $derived(params.get('yearMin') ?? '');
+	let yearMax = $derived(params.get('yearMax') ?? '');
 </script>
 
-<div class="space-y-6">
-	<div class="flex items-center justify-between">
-		<div>
-			<h1 class="text-2xl font-bold text-zinc-900">Cross-Reference Matrix</h1>
-			<p class="mt-1 text-sm text-zinc-500">
-				Comprehensive paper comparison table with sorting, filtering, and export
-			</p>
-		</div>
-		<div class="flex items-center gap-2">
-			<Button variant="outline" onclick={() => exportData('csv')}>
-				<Download class="mr-2 h-4 w-4" />
-				CSV
-			</Button>
-			<Button variant="outline" onclick={() => exportData('bibtex')}>
-				<Download class="mr-2 h-4 w-4" />
-				BibTeX
-			</Button>
-			<Button variant="outline" onclick={() => exportData('json')}>
-				<Download class="mr-2 h-4 w-4" />
-				JSON
-			</Button>
-		</div>
+{#snippet sortHeader(column: string, label: string)}
+	<button type="button" onclick={() => sortBy(column)} class="inline-flex items-center gap-1 transition-colors hover:text-fg {sort === column ? 'text-fg' : ''}">
+		{label}
+		<ChevronDown class="size-3 transition duration-200 {sort === column ? '' : 'opacity-0'} {order === 'asc' ? 'rotate-180' : ''}" strokeWidth={2} />
+	</button>
+{/snippet}
+
+<PageHeader title="Matrix" description="Your papers side by side, one row each, to compare what they studied and how.">
+	{#snippet actions()}
+		<Menu
+			items={[
+				{ label: 'CSV, for spreadsheets', href: exportAs('csv'), target: '_blank' },
+				{ label: 'BibTeX, for references', href: exportAs('bibtex'), target: '_blank' },
+				{ label: 'JSON, for other tools', href: exportAs('json'), target: '_blank' }
+			]}
+		>
+			{#snippet trigger(props)}<Button {...props}><Download strokeWidth={1.75} /> Export</Button>{/snippet}
+		</Menu>
+	{/snippet}
+</PageHeader>
+
+<Section i={1}>
+	<div class="flex flex-wrap items-center gap-3 border-t border-line pt-4 pb-4">
+		<FilterInput class="min-w-52 flex-1" placeholder="Find by title" delay={300} value={params.get('search') ?? ''} oninput={(search) => void filter({ search: search || null })} />
+		<Select
+			ariaLabel="Which papers"
+			class="w-40"
+			value={params.get('screening') ?? 'included'}
+			options={[
+				{ value: 'included', label: 'Included' },
+				{ value: 'unscreened', label: 'To screen' },
+				{ value: 'all', label: 'All papers' }
+			]}
+			onchange={(value) => void filter({ screening: value === 'included' ? null : value })}
+		/>
+		{#if data.publishers.length > 1}
+			<Select
+				ariaLabel="Publisher"
+				class="w-52"
+				value={params.get('database') ?? 'all'}
+				options={[{ value: 'all', label: 'All publishers' }, ...data.publishers.map((p) => ({ value: p, label: p }))]}
+				onchange={(value) => void filter({ database: value === 'all' ? null : value })}
+			/>
+		{/if}
+		<span class="flex items-center gap-1.5 text-[12.5px] text-fg-3">
+			<input type="number" placeholder="From" aria-label="From year" class="field num h-8 w-20 px-2.5 text-[13px]!" bind:value={yearMin} onchange={() => filter({ yearMin: String(yearMin ?? '') || null })} />
+			to
+			<input type="number" placeholder="Year" aria-label="To year" class="field num h-8 w-20 px-2.5 text-[13px]!" bind:value={yearMax} onchange={() => filter({ yearMax: String(yearMax ?? '') || null })} />
+		</span>
 	</div>
 
-	<!-- Filters -->
-	<Card class="p-4">
-		<div class="flex flex-wrap items-end gap-3">
-			<div class="flex-1 min-w-[200px]">
-				<label for="xrefSearch" class="text-xs font-medium text-zinc-500 mb-1 block">Search</label>
-				<Input id="xrefSearch" bind:value={searchQuery} placeholder="Search titles..." />
-			</div>
-			<div class="w-24">
-				<label for="xrefYearMin" class="text-xs font-medium text-zinc-500 mb-1 block">Year from</label>
-				<Input id="xrefYearMin" bind:value={yearMin} placeholder="2016" type="number" />
-			</div>
-			<div class="w-24">
-				<label for="xrefYearMax" class="text-xs font-medium text-zinc-500 mb-1 block">Year to</label>
-				<Input id="xrefYearMax" bind:value={yearMax} placeholder="2026" type="number" />
-			</div>
-			<div class="w-36">
-				<label for="xrefRegion" class="text-xs font-medium text-zinc-500 mb-1 block">Region</label>
-				<Input id="xrefRegion" bind:value={regionFilter} placeholder="e.g., United States" />
-			</div>
-			<div class="w-36">
-				<label for="xrefPlatform" class="text-xs font-medium text-zinc-500 mb-1 block">Platform</label>
-				<Input id="xrefPlatform" bind:value={platformFilter} placeholder="e.g., Healthcare" />
-			</div>
-			<div class="w-44">
-				<label for="databaseFilter" class="text-xs font-medium text-zinc-500 mb-1 block">Database</label>
-				<select
-					id="databaseFilter"
-					bind:value={databaseFilter}
-					class="w-full h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-400"
-				>
-					<option value="">All databases</option>
-					{#each availableDatabases as db}
-						<option value={db}>{db}</option>
-					{/each}
-				</select>
-			</div>
-			<div class="w-40">
-				<label for="xrefKeyword" class="text-xs font-medium text-zinc-500 mb-1 block">Keyword</label>
-				<Input id="xrefKeyword" bind:value={keywordFilter} placeholder="e.g., fairness" />
-			</div>
-			<Button onclick={applyFilters}>
-				<Filter class="mr-2 h-4 w-4" />
-				Apply
-			</Button>
+	{#if data.papers.length === 0}
+		<div class="border-t border-line">
+			{#if isFiltered}<Empty glyph="search" title="No papers match" body="Try fewer filters."><Button href="/cross-reference">Clear filters</Button></Empty>
+			{:else}<Empty title="Nothing to compare yet" body="The matrix shows the papers you include. Screen some first, or show all papers."><Button href="/papers?screening=unscreened">Screen papers</Button></Empty>{/if}
 		</div>
-	</Card>
-
-	<!-- Table -->
-	{#if loading}
-		<p class="text-sm text-zinc-500 py-8 text-center">Loading...</p>
-	{:else if projectIdMissing}
-		<p class="text-sm text-zinc-500 py-8 text-center">
-			No project selected. Pick a project from the sidebar dropdown.
-		</p>
-	{:else if loadError}
-		<p class="text-sm text-red-600 py-8 text-center">Could not load papers: {loadError}</p>
-	{:else if papers.length === 0 && total === 0 && !searchQuery && !yearMin && !yearMax && !regionFilter && !platformFilter && !databaseFilter && !keywordFilter}
-		<p class="text-sm text-zinc-500 py-8 text-center">
-			This project has no papers yet. <a href="/search" class="text-zinc-900 font-medium hover:underline">Run a search</a> to get started.
-		</p>
-	{:else if papers.length === 0}
-		<p class="text-sm text-zinc-500 py-8 text-center">No papers match your filters.</p>
 	{:else}
-		<div class="overflow-x-auto rounded-lg border border-zinc-200">
-			<table class="text-sm" style="min-width: 1800px;">
+		<div class="relative -mx-1 overflow-x-auto px-1">
+			<table class="table" style="min-width: {520 + columns.length * 170}px">
 				<thead>
-					<tr class="bg-zinc-50 border-b border-zinc-200">
-						<th class="px-4 py-2 text-left font-medium text-zinc-600 min-w-[380px]">
-							<button class="flex items-center gap-1" onclick={() => toggleSort('title')}>
-								Title
-								{#if sortBy === 'title'}
-									{#if sortOrder === 'desc'}<ChevronDown class="h-3 w-3" />{:else}<ChevronUp class="h-3 w-3" />{/if}
-								{/if}
-							</button>
-						</th>
-						<th class="px-4 py-2 text-left font-medium text-zinc-600 min-w-[70px]">
-							<button class="flex items-center gap-1" onclick={() => toggleSort('year')}>
-								Year
-								{#if sortBy === 'year'}
-									{#if sortOrder === 'desc'}<ChevronDown class="h-3 w-3" />{:else}<ChevronUp class="h-3 w-3" />{/if}
-								{/if}
-							</button>
-						</th>
-						<th class="px-4 py-2 text-left font-medium text-zinc-600 min-w-[220px]">Authors</th>
-						<th class="px-4 py-2 text-left font-medium text-zinc-600 min-w-[200px]">Venue</th>
-						<th class="px-4 py-2 text-left font-medium text-zinc-600 min-w-[180px]">Database</th>
-						<th class="px-4 py-2 text-left font-medium text-zinc-600 min-w-[250px]">Methodology</th>
-						<th class="px-4 py-2 text-left font-medium text-zinc-600 min-w-[150px]">Region</th>
-						<th class="px-4 py-2 text-left font-medium text-zinc-600 min-w-[160px]">Platform</th>
-						<th class="px-4 py-2 text-left font-medium text-zinc-600 min-w-[160px]">Population</th>
+					<tr>
+						<th class="sticky left-0 z-10 bg-surface">{@render sortHeader('title', 'Paper')}</th>
+						<th>{@render sortHeader('year', 'Year')}</th>
+						<th>Published in</th>
+						{#each columns as column (column.key)}<th>{column.label}</th>{/each}
 					</tr>
 				</thead>
 				<tbody>
-					{#each papers as paper}
-						<tr
-							class="border-b border-zinc-100 hover:bg-zinc-50 cursor-pointer transition-colors"
-							onclick={() => (expandedRow = expandedRow === paper.id ? null : paper.id)}
-						>
-							<td class="px-3 py-2">
-								<div class="flex items-start gap-2">
-									<span class="line-clamp-2 text-zinc-900 font-medium">{paper.title}</span>
-									{#if paper.paperUrl}
-										<a href={paper.paperUrl} target="_blank" rel="noopener" onclick={(e: MouseEvent) => e.stopPropagation()} class="shrink-0">
-											<ExternalLink class="h-3.5 w-3.5 text-zinc-400 hover:text-zinc-700" />
-										</a>
-									{/if}
-								</div>
+					{#each data.papers as paper (paper.id)}
+						<tr class="group">
+							<td class="sticky left-0 z-10 max-w-[200px] min-w-[200px] bg-surface pr-5! sm:max-w-[320px] sm:min-w-[320px]">
+								<a href="/papers/{paper.id}" class="line-clamp-3 text-[13.5px] font-medium text-fg transition-colors hover:text-accent">{plainTitle(paper.title)}</a>
+								<span class="mt-0.5 line-clamp-1 text-[12px] text-fg-3">{authorLine(paper.authors.map((name) => ({ name })), 2)}</span>
 							</td>
-							<td class="px-3 py-2 text-zinc-600">{paper.publicationYear || '—'}</td>
-							<td class="px-3 py-2 text-zinc-600">
-								<span class="line-clamp-2">{paper.authors.slice(0, 3).join(', ')}{paper.authors.length > 3 ? ` +${paper.authors.length - 3}` : ''}</span>
-							</td>
-							<td class="px-3 py-2 text-zinc-600">
-								<span class="line-clamp-1">{paper.journalName || '—'}</span>
-							</td>
-							<td class="px-3 py-2">
-								{#if paper.publisher}
-									<Badge variant="outline" class="text-xs line-clamp-2">{paper.publisher}</Badge>
-								{:else}
-									<span class="text-zinc-400">—</span>
-								{/if}
-							</td>
-							<td class="px-3 py-2 text-zinc-600">
-								<span class="line-clamp-2 text-xs">{paper.methodologySummary || '—'}</span>
-							</td>
-							<td class="px-3 py-2">
-								{#if paper.focusedRegion}
-									<Badge variant="outline" class="text-xs">{paper.focusedRegion}</Badge>
-								{:else}
-									<span class="text-zinc-400">—</span>
-								{/if}
-							</td>
-							<td class="px-3 py-2">
-								{#if paper.platformDomain}
-									<Badge variant="secondary" class="text-xs">{paper.platformDomain}</Badge>
-								{:else}
-									<span class="text-zinc-400">—</span>
-								{/if}
-							</td>
-							<td class="px-3 py-2 text-xs text-zinc-600">{paper.targetPopulation || '—'}</td>
-						</tr>
-
-						<!-- Expanded row -->
-						{#if expandedRow === paper.id}
-							<tr class="bg-zinc-50">
-								<td colspan="9" class="px-4 py-4">
-									<div class="grid gap-4 sm:grid-cols-2">
-										<div>
-											<h4 class="text-xs font-semibold text-zinc-500 uppercase mb-1">Summary</h4>
-											<p class="text-sm text-zinc-700">{paper.summary || 'No summary available'}</p>
-										</div>
-										<div>
-											<h4 class="text-xs font-semibold text-zinc-500 uppercase mb-1">Keywords</h4>
-											<div class="flex flex-wrap gap-1">
-												{#each paper.keywords as kw}
-													<Badge variant="outline" class="text-xs">{kw}</Badge>
-												{/each}
-											</div>
-										</div>
-										{#if Object.keys(paper.tags).length > 0}
-											<div class="sm:col-span-2">
-												<h4 class="text-xs font-semibold text-zinc-500 uppercase mb-1">Analysis Tags</h4>
-												<div class="flex flex-wrap gap-2">
-													{#each Object.entries(paper.tags) as [dim, value]}
-														<span class="text-xs">
-															<span class="font-medium text-zinc-500">{dim}:</span>
-															<Badge variant="secondary" class="ml-1">{value}</Badge>
-														</span>
-													{/each}
-												</div>
-											</div>
-										{/if}
-										<div>
-											<a href="/papers/{paper.id}" class="text-sm font-medium text-zinc-900 hover:underline">
-												View full details →
-											</a>
-										</div>
-									</div>
+							<td class="num">{paper.publicationYear ?? '–'}</td>
+							<td class="max-w-[200px]"><span class="line-clamp-2">{paper.journalName ?? '–'}</span></td>
+							{#each columns as column (column.key)}
+								{@const value = column.value(paper)}
+								<td class="max-w-[220px] min-w-[150px]">
+									{#if isStated(value)}<span class="line-clamp-4 text-[12.5px]" title={value}>{value}</span>{:else}<span class="text-fg-3">–</span>{/if}
 								</td>
-							</tr>
-						{/if}
+							{/each}
+						</tr>
 					{/each}
 				</tbody>
 			</table>
 		</div>
-
-		<!-- Pagination -->
-		<div class="flex items-center justify-between">
-			<p class="text-sm text-zinc-500">
-				Showing {(currentPage - 1) * limit + 1}–{Math.min(currentPage * limit, total)} of {total} papers
-			</p>
-			<div class="flex items-center gap-2">
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={currentPage <= 1}
-					onclick={() => { currentPage--; loadData(); }}
-				>
-					<ChevronLeft class="h-4 w-4" />
-				</Button>
-				<span class="text-sm text-zinc-600">Page {currentPage} of {totalPages}</span>
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={currentPage >= totalPages}
-					onclick={() => { currentPage++; loadData(); }}
-				>
-					<ChevronRight class="h-4 w-4" />
-				</Button>
-			</div>
-		</div>
+		{#if columns.length === 0}
+			<p class="mt-4 text-[12.5px] text-fg-3">Method, region and your project’s dimensions get their own columns once papers have details, from AI screening or your own notes.</p>
+		{/if}
+		<Pagination page={data.page} limit={data.limit} total={data.total} href={(n) => addressWith({ page: String(n) })} />
+		{#if data.total <= data.limit}<p class="mt-4 text-[12.5px] text-fg-3">{plural(data.total, 'paper')}</p>{/if}
 	{/if}
-</div>
+</Section>

@@ -1,6 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { generateOutput, OutputGenerationError } from '$lib/server/literature-review';
+import { aiErrorStatus, describeAiError } from '$lib/server/llm';
+import { spendingFor } from '$lib/server/spending';
 
 export const POST: RequestHandler = async ({ params, request }) => {
 	const body = await request.json();
@@ -11,16 +13,16 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	}
 
 	try {
-		const output = await generateOutput(params.id, params.reviewId, outputType, phaseId);
+		const output = await spendingFor({ projectId: params.id }, () =>
+			generateOutput(params.id, params.reviewId, outputType, phaseId)
+		);
 		return json({ output }, { status: 201 });
 	} catch (e) {
 		if (e instanceof OutputGenerationError) {
 			return json({ error: e.message }, { status: e.status });
 		}
-		console.error('Output generation failed:', e);
-		return json(
-			{ error: e instanceof Error ? e.message : 'Generation failed' },
-			{ status: 500 }
-		);
+		const status = aiErrorStatus(e);
+		if (status === 502) console.error('Output generation failed:', e);
+		return json({ error: await describeAiError(e) }, { status });
 	}
 };

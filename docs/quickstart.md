@@ -1,121 +1,107 @@
 # Quick start
 
-This walks through running your first literature review end-to-end: from a fresh install to an exported cross-reference matrix. Budget 10–15 minutes.
+From a fresh install to a screened list of papers with their PDFs. Budget 10–15 minutes.
 
-**Prerequisites:** you have ResearchQ running locally. If not, see [installation.md](installation.md) first.
+**Prerequisite:** ResearchQ is running. If not, see [installation.md](installation.md) first.
 
----
+No API keys are needed to start. Two are worth adding when you get serious, both on the **Settings** page. If you turn on AI, set a limit on the **Spending** page first:
 
-## 1. Create your first project
-
-On first launch, the app redirects you to `/projects/new`. Fill in two fields:
-
-1. **Project Name** — short and specific. Example: *Algorithmic Bias in Criminal Justice*.
-2. **Research Domain** — a 3–5 sentence description of what you're studying, which populations or settings matter, and what counts as in-scope vs. out-of-scope.
-
-Tip: the more concrete this description is, the better the AI-generated keywords and relevance criteria will be. Every tooltip on the page explains what each field does; hover over the ℹ️ icons.
-
-Click **Generate Project Setup with AI**. In ~30 seconds the AI produces:
-
-- A **relevance definition** — a paragraph used in every AI screening prompt.
-- **15–25 keywords** — seed terms for discovery.
-- **5–10 analysis dimensions** — the columns of your eventual cross-reference matrix.
-- **Relevance criteria** — explicit include/exclude rules.
-
-Review the four cards. If anything looks off, click **Re-generate**. When satisfied, click **Looks Good — Start Using Project**.
-
----
-
-## 2. Run your first search
-
-Navigate to **Search** in the left sidebar. Pick one of six strategies:
-
-| Strategy | When to use |
+| Key | What it adds |
 |---|---|
-| Topic | Exploratory — keyword across all of OpenAlex |
-| Journal | You know which journals matter in your field |
-| Author | You've identified a prolific author |
-| Database | Scoped to one publisher (ACM, IEEE, Springer, Elsevier, Wiley, SAGE, etc.) — matches Kitchenham SLR guidelines |
-| Cited By | Forward citations from a seminal paper |
-| References | Backward citations from a paper |
-
-For a first run, **Topic** search with a narrow term (e.g., *recidivism algorithm audit*) is the fastest way to see results. Separate several terms with commas, or leave the field empty to search with your project's keywords. Set:
-
-- **Date range**: optional; leave empty for all years
-- **Maximum papers** (Database strategy only): keep it small, e.g. 100, to start
-
-Submit. The Jobs page shows live progress:
-
-```
-Searching OpenAlex...
-Storing: "<paper title>" (12/50) — 12 new, 0 skipped
-Filtering relevance: batch 2/4 — 18 relevant so far
-Extracting [5/18]: "<paper title>" — 4 done
-Done in 42.3s — 50 found, 48 new, 18 relevant, 17 metadata extracted
-```
-
-Every step is logged to the database. You can re-run the same search later and it will pick up where it left off without re-fetching papers already stored.
+| [OpenAlex](https://openalex.org/settings/api) (free) | Ten times the daily search allowance, and the PDFs OpenAlex holds |
+| An AI provider: [Claude](https://platform.claude.com/settings/keys), [Gemini](https://aistudio.google.com/apikey), [OpenAI](https://platform.openai.com/api-keys) or [Vercel AI Gateway](https://vercel.com/ai-gateway) | AI screening, details read from abstracts, drafted review sections |
 
 ---
 
-## 3. Review screening decisions
+## 1. Create a project
 
-Open **Papers** in the sidebar. You'll see every paper the search returned, tagged **Relevant** or **Not Relevant** by the AI with a confidence score.
+The first start opens **Welcome to ResearchQ**. Give the project a name and describe it in a few sentences: the topic, what belongs, and what doesn't.
 
-- Click a row to expand the paper, read the abstract, and see the AI's reasoning.
-- Click the Relevant/Not-Relevant toggle to override any decision. Your override is persisted.
-- Filter by year, region, platform, or full-text search.
-
-This is also where you'd correct obvious AI mistakes — the AI isn't infallible, and the tool assumes you have the last word.
+- **With AI:** *Set up with …* suggests keywords, include and exclude rules, and dimensions to compare papers by. Check them on the page that opens.
+- **Without AI:** add a few keywords yourself. You can write the rules later under **Project setup**.
+- **From a protocol file:** if someone shared their search plan, choose the file under *Or start from a protocol file*. The new project gets its criteria, dimensions, keywords and searches.
 
 ---
 
-## 4. Explore the cross-reference matrix
+## 2. Plan your searches
 
-Open **Cross-Reference** in the sidebar. This is the comparison table most reviews eventually need: one row per relevant paper, columns for title, year, authors, venue, methodology, region, platform, population.
+A review usually needs several searches. Open **Search plan** and write each one down: a name, the search terms, and the most papers to keep. *Check on OpenAlex* says how many papers match before anything runs.
 
-- Click any column header to sort.
-- Use the filter inputs at the top to narrow by year range, region, platform, or free-text.
-- Click a row to expand full metadata and analysis tags.
+With AI on, *Suggest searches* writes some from your description and criteria. ResearchQ counts each one on OpenAlex and sends any that find too little or too much back to be revised once. Nothing is added until you choose.
 
-Export options at the top right:
+Under **For every search**, choose open access only, titles and abstracts only, and who screens. Under **Then**, switch on *Follow reference lists* to finish with the papers your included ones have in common.
 
-- **CSV** — for Excel, Google Sheets, R, SPSS.
-- **BibTeX** — for LaTeX, Zotero, Mendeley, EndNote.
-- **JSON** — for custom analysis pipelines.
+*Run plan* runs the searches one after another in the background. A paper two searches find counts for the first. When a search stops because you paused, it failed or the spending cap was reached, the plan pauses and keeps everything; *Continue* picks up that same search where it stopped. If you screen papers yourself, the plan waits for you before it follows reference lists.
+
+*Export protocol* saves the plan with the criteria and dimensions as a JSON file, including when each search ran and what it found. Keep it with your methods section, share it, or start a new project from it.
 
 ---
 
-## 5. Apply a review methodology
+## 3. Or search once
 
-Open **Literature Review** in the sidebar → **New Review**. Pick a methodology:
+Open **Search** and choose how to search:
 
-- **PRISMA** — the most common starting point for systematic reviews.
-- **PRISMA-ScR** — for scoping reviews.
-- **Kitchenham SLR Guidelines** — for software-engineering reviews.
-- …or any of the other 15 built-in frameworks. See [methodologies.md](methodologies.md) for the full list.
+| Way to search | Use it when |
+|---|---|
+| Topic | You are exploring. `AND`, `OR`, `"quotes"` and `(brackets)` work. |
+| Journal | You know which journals matter |
+| Author | You know who works on it |
+| Publisher | Your method asks for searches per database (Elsevier, IEEE, MDPI…) |
+| References of one paper | You have a key paper and want what it builds on |
+| Papers citing one paper | You have a key paper and want what came after |
+| Reference lists | You have some papers and want the ones they have in common |
 
-The tool creates a **phase stepper** tailored to the methodology. For PRISMA you'll see Protocol → Identification → Screening → Eligibility → Quality Assessment → Data Extraction → Synthesis → Reporting.
+The two "one paper" searches accept a DOI or an OpenAlex ID.
 
-Inside each phase:
+Then choose:
 
-- Add your observations as free-text notes.
-- Click **Generate** next to any expected output. The tool produces deliverables from your existing paper data — for example, a **PRISMA flow diagram** (auto-counted from the pipeline), a **data-extraction matrix** (from the cross-reference), a **GRADE evidence table** (AI-generated from extracted metadata).
+- **Open access only:** skip papers behind a paywall, whose PDFs can't be downloaded.
+- **Screening:** the AI decides, you decide, or everything is included.
+- **Follow reference lists:** when the search finishes, continue through its papers' reference lists for as many rounds as you set. Papers that more of yours point to are added first.
 
-You can download each output as Markdown or DOCX, or export the complete review as a single bundled report.
+Searches run one at a time in the background. You can stop one and continue it later; what it found is kept. After a server restart they continue by themselves.
 
 ---
 
-## What to do next
+## 4. Screen
 
-- Experiment with multiple search strategies to broaden coverage (snowball from a seminal paper by running a **Cited By** search on it).
-- Revisit the project settings (`/projects/<id>/settings`) to refine the relevance definition if you notice the AI drifting from your intent — the updated definition applies to every future screening call.
-- Check the **Intelligence** page for gap analysis, author networks, and keyword trends once you have ~50+ relevant papers.
-- When ready, tag a stable version of your review in the methodology stepper and export the full bundle for your manuscript.
+Open **Papers → To screen**. Each paper shows its abstract, and single keys do the work:
 
-For deeper dives:
+| Key | Does |
+|---|---|
+| `J` / `K` | Next / previous paper |
+| `I` / `E` | Include / exclude |
+| `X` | Select, to act on several at once |
+| `D` | Get the PDF |
+| `O` | Open the paper |
 
-- [methodologies.md](methodologies.md) — reference for all 18 built-in frameworks.
-- [architecture.md](architecture.md) — how the pipeline works under the hood.
-- [configuration.md](configuration.md) — changing models, switching LLM providers, tuning prompts.
-- [faq.md](faq.md) — data privacy, cost, and rate-limit questions.
+You can change any decision, including the AI's. Sort by **AI least sure** to check the close calls first. Every decision records who made it.
+
+---
+
+## 5. Get the PDFs
+
+- **One paper:** *Get PDF* next to it.
+- **Several:** select them, then *Get PDFs*.
+- **All of them:** open **Corpus**, choose which papers, and *Get PDFs*.
+
+Only freely available copies are downloaded. When one can't be fetched, Corpus says why, and you can add a PDF you have access to yourself.
+
+*Save all as ZIP* gives you every PDF plus `papers.json`, `papers.csv` and `papers.bib`, which match each file to its paper.
+
+---
+
+## 6. Compare and write
+
+- **Matrix** puts your papers side by side and exports to CSV, BibTeX and JSON.
+- **Analysis** and **Intelligence** show years, dimensions, authors, trends and possible duplicates.
+- **Literature review** walks you through a method such as PRISMA and makes the tables and drafts each step calls for. Tables built from your own data work without AI.
+
+---
+
+## More
+
+- [configuration.md](configuration.md): keys, models, downloads, environment variables
+- [methodologies.md](methodologies.md): the 18 built-in review methods
+- [architecture.md](architecture.md): how it works inside
+- [faq.md](faq.md): privacy, cost and limits

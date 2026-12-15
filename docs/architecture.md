@@ -57,16 +57,27 @@ Three files form the schema system:
 
 The runtime client is in **`index.ts`**. It instantiates either a `better-sqlite3` drizzle client (default) or a `postgres-js` drizzle client. SQLite mode enables WAL and foreign-key pragmas and auto-creates the data directory. The exported `db` is typed as the SQLite flavor so call sites get query-builder inference; at runtime the dialect is transparent.
 
+**`sync-schema.ts`** runs when the SQLite client opens. It adds missing tables, columns and indexes and never removes anything, so fresh installs and upgrades need no separate step. Postgres uses `pnpm db:push:pg`.
+
 The remaining file in this folder, **`seed-methodologies.ts`**, is the single source of truth for the 18 built-in review methodologies.
 
-### `llm.ts` — provider-agnostic LLM factory
+### `settings.ts` — installation-wide settings
 
-Every AI call goes through `getModel()` in this file. It reads `LLM_PROVIDER`, `LLM`, and the matching API key, and returns a Vercel AI SDK `LanguageModel`. Supports two providers:
+Reads and writes the `app_settings` table behind the Settings page, with environment variables as a fallback. Secrets never leave the server: `getSettingsView()` returns only whether a key is set and its last four characters. `getCapabilities()` tells the interface what this installation can do.
 
-- **`gateway`** — Vercel AI Gateway (`createGateway`). Model IDs use `<vendor>/<model>` form.
-- **`google`** — Google AI Studio direct (`@ai-sdk/google`). Model IDs are native (no prefix).
+### `llm.ts` — the one place that calls an AI provider
 
-The factory normalizes model IDs in both directions so `google/gemini-3.1-flash-lite` and `gemini-3.1-flash-lite` both work regardless of which provider is active.
+`getModel()` returns a Vercel AI SDK model for the configured provider (Claude, Gemini, OpenAI or Vercel AI Gateway). With none configured it throws `AiNotConfiguredError`, which routes turn into a 409 with a plain explanation. Code that can work without AI asks `isAiAvailable()` first. `describeAiError()` turns provider errors into a sentence that says what to do.
+
+Every model made here is wrapped by `metered()`, which holds and records the cost of each attempt, automatic retries included. Don't create models anywhere else: their calls would escape the spending cap.
+
+### `spending.ts`, `prices.ts`, `openalex-allowance.ts` — money
+
+Every call that can cost something is a row in `api_usage`, in whole millionths of a dollar. Before the call, the row is a **hold** for the most it can cost (a safe overestimate of the prompt, plus the longest answer allowed by `AI_PURPOSES`). Afterwards it becomes the real cost, or is removed if the provider answered with an error. Holds are claimed one at a time, so parallel calls can't share the last of the cap. A call that would fit once others finish waits for them.
+
+If there is no room, `hold()` throws `SpendingCapError` and the call is never made. `jobs.ts` turns that into status `stopped` with `stopReason: 'cap'`; routes answer 409. Holds left by a crash are counted in full at the next start and marked as estimates.
+
+`spendingFor({ projectId, jobId }, run)` says who is spending, through async context, so callers in between don't pass it along. `prices.ts` finds a model's price: one a person typed in, else the higher of the built-in table and the daily price list. Update the table from the providers' price pages when cutting a release. `openalex-allowance.ts` tells free OpenAlex calls from ones that draw on prepaid credit.
 
 ### `gemini.ts` — four AI tasks
 
@@ -81,7 +92,7 @@ The `ctx: PromptContext` is built by `project-context.ts` from the project's rel
 
 ### `openalex.ts` — discovery adapter
 
-Wraps the OpenAlex HTTP API. Exposes six search strategies:
+Wraps the OpenAlex HTTP API. Throttled and dropped requests are retried. Without an API key it pages by number instead of by cursor, which OpenAlex only allows with a key. Search strategies:
 
 - journal — all papers from a venue
 - author — all papers by an author
@@ -96,9 +107,9 @@ Results are written first to the `job_works_cache` table (raw OpenAlex JSON), th
 
 Single function: `generateProjectSetup(name, description)`. Takes the user's domain description, returns the four artifacts reviewed on step 3 of the creation form: relevance definition, relevance criteria (relevant + not-relevant bullet lists), analysis dimensions, and keyword seeds.
 
-### `literature-review.ts` — 20 output generators
+### `literature-review.ts` — review-output generators
 
-The largest server module. For each of the 20 review-output types, there's a generator — some are data-driven (SQL-aggregated counts, tables derived from extracted metadata), some are AI-synthesized (narrative summaries, coding frameworks), some are hybrid (GRADE evidence tables use extracted fields + AI to assign certainty ratings).
+The largest server module. For each of the 18 review outputs ResearchQ can make, there is a generator — some are data-driven (SQL-aggregated counts, tables derived from extracted metadata), some are AI-synthesized (narrative summaries, coding frameworks), some are hybrid (GRADE evidence tables use extracted fields + AI to assign certainty ratings).
 
 The registry of output types is in `OUTPUT_TYPE_REGISTRY` at the top of the file — adding a new output type is a matter of adding an entry to this registry and writing a generator.
 
@@ -116,7 +127,23 @@ Loads a `PromptContext` for a given project ID — the relevance definition, cri
 
 ### `job-queue.ts` + `jobs.ts`
 
-Resumable search-pipeline orchestration. A search job has phases (search → store → filter → extract → keywords) tracked on the `search_jobs` table. If a phase fails, retry picks up from `lastPhase` rather than restarting. The `completedPhases` array lets the UI show a live progress breakdown.
+Searches run one at a time, in phases (search → store → filter → extract → keywords) tracked in `completedPhases` on `search_jobs`. A retry, a resume after a stop, and automatic recovery after a restart all continue from the last finished phase. Each AI result is written as soon as it arrives: reading a paper takes two calls, and `needs_dimensions` on `papers` marks those whose second call is still to do.
+
+`screeningMode` decides what happens after storing: `ai`, `none` (papers wait for a person) or `include_all`. If AI is requested but not configured, the job finishes as `none` and says so in `notice`. Job type `ai_screening` runs the AI phases over papers already in the project.
+
+### `follow-references.ts` — recursive search
+
+Ranks papers outside the project by how many project papers they are linked to, and returns the best ones above a minimum. `jobs.ts` runs it as job type `follow_references`. Each round is its own job, created when the previous one finishes, so rounds are logged, resumable and can be stopped like any other search.
+
+### `search-plan.ts`, `plan-suggestions.ts`, `protocol.ts` — search plans
+
+A plan (`search_plans`, one per project) is an ordered list of searches (`search_steps`) plus settings shared by all of them, and optionally a final reference-following stage. Each step points at its latest job. Where a plan stands is never stored beside its jobs but read from them, so it survives crashes: after every job the queue calls `advancePlans()`, which is also run at start-up, and it starts whatever comes next. A stopped or failed job pauses the plan; *Continue* re-queues that same job, which resumes from its checkpoint. Changes go through one lock, so a request and the queue can't both start the next search. Before following reference lists, a plan waits while papers are unscreened, unless a person says go.
+
+`plan-suggestions.ts` asks the AI for searches, counts each on OpenAlex (`countTopicMatches`), and sends those outside 20–5,000 matches, or that OpenAlex can't read, back once for revision. `protocol.ts` exports a project's criteria, dimensions, keywords and plan, with each search's last run, as a versioned JSON file, and imports such files into a new project or an existing plan. Every search in a file is checked before anything is saved.
+
+### `download-queue.ts`, `fetch-pdf.ts`, `paper-library.ts` — full text
+
+The queue is the `paper_files` table, so downloads survive restarts. Three workers try OpenAlex's copy, then open-access links, then Unpaywall. `fetch-pdf.ts` follows redirects itself so it can refuse private network addresses on every hop, limits the size, checks that the file is a PDF, and writes under a temporary name until the file is complete. Files are stored as `PAPERS_DIR/<project>/<year>_<author>_<title>_<id>.pdf`.
 
 ### `export.ts` + `docx-export.ts`
 
@@ -126,13 +153,16 @@ Converters: cross-reference records → CSV / BibTeX / JSON. `docx-export.ts` us
 
 ## Database schema (overview)
 
-Twenty-two tables, grouped conceptually:
+Twenty-five tables, grouped conceptually:
 
 | Group | Tables |
 |---|---|
 | **Projects** | `projects`, `project_dimensions` |
 | **Content** | `papers`, `authors`, `paper_authors`, `journals`, `paper_journals`, `keywords`, `paper_keywords`, `project_keywords` |
 | **Search pipeline** | `search_jobs`, `search_cursors`, `job_works_cache`, `search_plans`, `search_steps` |
+| **Full text** | `paper_files` |
+| **Settings** | `app_settings` |
+| **Spending** | `api_usage`, `model_prices` |
 | **Analysis** | `analysis_tags` |
 | **Review engine** | `review_methodologies`, `methodology_phases`, `project_reviews`, `review_phase_progress`, `review_outputs` |
 
@@ -155,7 +185,7 @@ Here's what happens when a user clicks **Search** on the Topic strategy:
    - **extract** — for each relevant paper, calls `extractMetadata` and `classifyAnalysisFramework`; writes `analysis_tags`, then the summary last (a non-null summary marks the paper done).
    - **keywords** — calls `evaluateKeywordRelevance` on extracted keywords; adds accepted ones to `project_keywords`.
 4. On success, `search_jobs.status='completed'`, `completedAt` set. On failure, `status='failed'` with `error` populated. API/network errors fail the job rather than guessing; retry resumes from the last completed phase and only processes unfinished papers.
-5. The queue is in memory. At startup (`hooks.server.ts` → `recoverInterruptedJobs`), jobs that never started are queued again and jobs that were mid-run are marked failed, so they can be retried.
+5. The queue is in memory. At startup (`hooks.server.ts`), unfinished jobs and downloads are picked up again from their last checkpoint. A job interrupted more than three times is marked failed instead, in case it is what keeps stopping the server.
 
 All LLM calls go through `generateStructured` in `llm.ts`, which uses schema-validated structured output (zod) and distinguishes malformed model output (handled per call site) from API failures (propagated).
 
@@ -171,8 +201,8 @@ Every one of those steps is logged and persisted — which is what makes the rev
 |---|---|
 | A new review methodology | [src/lib/server/db/seed-methodologies.ts](../src/lib/server/db/seed-methodologies.ts) — append to `METHODOLOGIES` |
 | A new review output type | [src/lib/server/literature-review.ts](../src/lib/server/literature-review.ts) — `OUTPUT_TYPE_REGISTRY` + generator fn |
-| A new search strategy | [src/lib/server/openalex.ts](../src/lib/server/openalex.ts) — add a function, then a branch in [jobs.ts](../src/lib/server/jobs.ts) and an entry in `SEARCH_TYPES` |
-| A new LLM provider | [src/lib/server/llm.ts](../src/lib/server/llm.ts) — add a branch to `getModel()` |
+| A new search strategy | [src/lib/server/openalex.ts](../src/lib/server/openalex.ts) — add a function, then a branch in [jobs.ts](../src/lib/server/jobs.ts) and an entry in `SEARCH_TYPES` in [search-jobs.ts](../src/lib/search-jobs.ts) |
+| A new LLM provider | [src/lib/settings.ts](../src/lib/settings.ts) — add it to `AI_PROVIDERS` and `AI_PROVIDER_INFO`; then `createModel()` in [llm.ts](../src/lib/server/llm.ts) and `KEY_ENV` in [settings.ts](../src/lib/server/settings.ts) |
 | A new analysis dimension for a specific project | UI: `/projects/<id>/settings` (no code changes — dimensions are per-project data) |
-| A new column on an existing table | Update **both** [schema.sqlite.ts](../src/lib/server/db/schema.sqlite.ts) and [schema.pg.ts](../src/lib/server/db/schema.pg.ts) in lockstep, then `pnpm db:push` |
+| A new column on an existing table | Update **both** [schema.sqlite.ts](../src/lib/server/db/schema.sqlite.ts) and [schema.pg.ts](../src/lib/server/db/schema.pg.ts) in lockstep, SQLite picks it up on the next start |
 | A new AI prompt | [src/lib/server/prompts.ts](../src/lib/server/prompts.ts) |

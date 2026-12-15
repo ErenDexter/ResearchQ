@@ -90,6 +90,7 @@ export async function filterRelevance(
 
 	try {
 		const { results } = await generateStructured(
+			'screening',
 			relevanceSchema,
 			buildRelevanceFilterPrompt(ctx, papers)
 		);
@@ -128,6 +129,7 @@ export async function extractMetadata(
 ): Promise<ExtractedMetadata> {
 	try {
 		const parsed = await generateStructured(
+			'details',
 			metadataSchema,
 			buildMetadataExtractionPrompt(ctx, paper)
 		);
@@ -166,7 +168,11 @@ export async function classifyAnalysisFramework(
 	) as z.ZodType<Record<string, string>>;
 
 	try {
-		const parsed = await generateStructured(schema, buildAnalysisClassificationPrompt(ctx, paper));
+		const parsed = await generateStructured(
+			'dimensions',
+			schema,
+			buildAnalysisClassificationPrompt(ctx, paper)
+		);
 		const tags: AnalysisFrameworkTags = {};
 		for (const dim of ctx.dimensions) {
 			tags[dim.name] = parsed[dim.name]?.trim() || '';
@@ -199,6 +205,7 @@ export async function evaluateKeywordRelevance(
 
 	try {
 		const { results } = await generateStructured(
+			'keywords',
 			keywordRelevanceSchema,
 			buildKeywordRelevancePrompt(ctx, candidateKeywords)
 		);

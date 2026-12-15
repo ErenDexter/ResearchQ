@@ -4,7 +4,7 @@ import { db } from './db';
 import { projectReviews, reviewMethodologies, reviewOutputs, searchJobs } from './db/schema';
 import { generateOutput, OutputGenerationError, rowsByStudyIndex } from './literature-review';
 import { generateStructured } from './llm';
-import { createProject, createSchema, insertPaper } from '../../test/db';
+import { createProject, insertPaper } from '../../test/db';
 
 vi.mock('./llm', async (importOriginal) => ({
 	...(await importOriginal<typeof import('./llm')>()),
@@ -26,7 +26,6 @@ async function createReview(project: string): Promise<string> {
 }
 
 beforeAll(async () => {
-	await createSchema();
 	await db
 		.insert(reviewMethodologies)
 		.values({ name: 'PRISMA', description: 'd', type: 'systematic' });

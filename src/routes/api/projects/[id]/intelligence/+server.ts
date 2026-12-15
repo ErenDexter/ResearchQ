@@ -1,5 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { aiErrorStatus, describeAiError } from '$lib/server/llm';
+import { spendingFor } from '$lib/server/spending';
 import {
 	analyzeAuthorNetwork,
 	analyzeTrends,
@@ -18,24 +20,26 @@ export const GET: RequestHandler = async ({ params, url }) => {
 		return json(await analyzeTrends(params.id));
 	}
 	if (section === 'gaps') {
-		return json(await analyzeGaps(params.id));
+		try {
+			return json(await spendingFor({ projectId: params.id }, () => analyzeGaps(params.id)));
+		} catch (err) {
+			return json({ error: await describeAiError(err) }, { status: aiErrorStatus(err) });
+		}
 	}
 	if (section === 'duplicates') {
 		return json({ duplicates: await findDuplicates(params.id) });
 	}
 
-	// Return all sections
-	const [authorNetwork, trends, gaps, duplicates] = await Promise.all([
+	// Everything that needs no AI
+	const [authorNetwork, trends, duplicates] = await Promise.all([
 		analyzeAuthorNetwork(params.id),
 		analyzeTrends(params.id),
-		analyzeGaps(params.id),
 		findDuplicates(params.id)
 	]);
 
 	return json({
 		authorNetwork,
 		trends,
-		gaps,
 		duplicates
 	});
 };

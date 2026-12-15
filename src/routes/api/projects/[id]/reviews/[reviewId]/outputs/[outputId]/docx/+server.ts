@@ -13,7 +13,9 @@ export const GET: RequestHandler = async ({ params }) => {
 	const [output] = await db
 		.select()
 		.from(reviewOutputs)
-		.where(and(eq(reviewOutputs.id, params.outputId), eq(reviewOutputs.projectReviewId, params.reviewId)))
+		.where(
+			and(eq(reviewOutputs.id, params.outputId), eq(reviewOutputs.projectReviewId, params.reviewId))
+		)
 		.limit(1);
 
 	if (!output) {
@@ -26,7 +28,10 @@ export const GET: RequestHandler = async ({ params }) => {
 		contentJson: output.contentJson
 	});
 
-	const filename = `${output.title.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase()}.docx`;
+	const filename = `${output.title
+		.replace(/[^a-zA-Z0-9]+/g, '-')
+		.replace(/^-|-$/g, '')
+		.toLowerCase()}.docx`;
 
 	return new Response(new Uint8Array(buffer), {
 		headers: {

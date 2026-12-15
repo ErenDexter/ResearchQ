@@ -1,89 +1,49 @@
 <script lang="ts">
-	import { getProjectId } from '$lib/current-project';
-	import Card from '$lib/components/ui/Card.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import { Users, ChevronLeft, ChevronRight } from 'lucide-svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { plural } from '$lib/format';
+	import Empty from '$lib/components/ui/Empty.svelte';
+	import FilterInput from '$lib/components/ui/FilterInput.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Pagination from '$lib/components/ui/Pagination.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
 
-	let authorData = $state<any>({ authors: [], total: 0, page: 1, limit: 50 });
-	let loading = $state(true);
-	let currentPage = $state(1);
-	let searchQuery = $state('');
-
-	async function loadAuthors() {
-		loading = true;
-		const params = new URLSearchParams({
-			projectId: getProjectId(),
-			page: String(currentPage),
-			limit: '50'
-		});
-		if (searchQuery) params.set('search', searchQuery);
-
-		const res = await fetch(`/api/authors?${params.toString()}`);
-		if (res.ok) {
-			authorData = await res.json();
-		}
-		loading = false;
-	}
-
-	$effect(() => {
-		loadAuthors();
-	});
-
-	const totalPages = $derived(Math.ceil(authorData.total / authorData.limit) || 1);
+	let { data } = $props();
+	let search = $derived(page.url.searchParams.get('search') ?? '');
+	const address = (n: number, query = search) => {
+		const params = new URLSearchParams({ ...(query ? { search: query } : {}), ...(n > 1 ? { page: String(n) } : {}) });
+		return `/authors${params.size ? `?${params}` : ''}`;
+	};
 </script>
 
-<div class="space-y-6">
-	<div>
-		<h1 class="text-2xl font-bold text-zinc-900">Authors</h1>
-		<p class="mt-1 text-sm text-zinc-500">{authorData.total} authors discovered</p>
+<PageHeader title="Authors" description="Who wrote the papers in this project, most papers first." />
+
+<Section i={1}>
+	<div class="flex items-center gap-3 border-t border-line pt-4 pb-4">
+		<FilterInput class="w-full max-w-80" placeholder="Find an author" delay={300} value={search} oninput={(query) => void goto(address(1, query), { keepFocus: true, noScroll: true })} />
+		<span class="text-[12.5px] text-fg-3">{plural(data.total, 'author')}</span>
 	</div>
-
-	{#if loading}
-		<p class="py-12 text-center text-sm text-zinc-500">Loading...</p>
-	{:else if authorData.authors.length === 0}
-		<Card class="py-12 text-center">
-			<Users class="mx-auto mb-3 h-10 w-10 text-zinc-300" />
-			<p class="text-sm text-zinc-500">No authors discovered yet.</p>
-		</Card>
-	{:else}
-		<div class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-			{#each authorData.authors as author}
-				<Card class="p-4">
-					<div class="space-y-1.5">
-						<h3 class="text-sm font-semibold text-zinc-900">{author.name}</h3>
-						{#if author.affiliation}
-							<p class="text-xs text-zinc-500">{author.affiliation}</p>
-						{/if}
-						<div class="flex items-center gap-2">
-							<Badge variant="secondary">{author.paperCount} papers</Badge>
-							{#if author.orcid}
-								<a
-									href={author.orcid}
-									target="_blank"
-									rel="noopener"
-									class="text-xs text-blue-600 hover:underline"
-								>ORCID</a>
-							{/if}
-						</div>
-					</div>
-				</Card>
-			{/each}
+	{#if data.authors.length === 0}
+		<div class="border-t border-line">
+			{#if search}<Empty glyph="search" title="No author by that name" body="Try part of the surname." />
+			{:else}<Empty title="No authors yet" body="They are listed as soon as a search adds papers." />{/if}
 		</div>
-
-		{#if totalPages > 1}
-			<div class="flex items-center justify-between">
-				<p class="text-sm text-zinc-500">Page {currentPage} of {totalPages}</p>
-				<div class="flex gap-2">
-					<Button variant="outline" size="sm" disabled={currentPage <= 1} onclick={() => { currentPage--; loadAuthors(); }}>
-						<ChevronLeft class="h-4 w-4" />
-					</Button>
-					<Button variant="outline" size="sm" disabled={currentPage >= totalPages} onclick={() => { currentPage++; loadAuthors(); }}>
-						<ChevronRight class="h-4 w-4" />
-					</Button>
-				</div>
-			</div>
-		{/if}
+	{:else}
+		<table class="table">
+			<thead><tr><th>Name</th><th class="hidden sm:table-cell">Affiliation</th><th class="text-right!">Papers</th></tr></thead>
+			<tbody>
+				{#each data.authors as author (author.id)}
+					<tr>
+						<td>
+							<a href="/search?type=author&q={encodeURIComponent(author.name)}" title="Search this author’s papers" class="text-[13.5px] font-medium text-fg transition-colors hover:text-accent">{author.name}</a>
+							{#if author.orcid}<a href={author.orcid} target="_blank" rel="noopener" class="link ml-2 text-[12px]">ORCID</a>{/if}
+						</td>
+						<td class="hidden sm:table-cell">{author.affiliation ?? '–'}</td>
+						<td class="num text-right">{author.paperCount}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+		<Pagination page={data.page} limit={data.limit} total={data.total} href={(n) => address(n)} />
 	{/if}
-</div>
+</Section>

@@ -11,7 +11,7 @@ This guide walks through a fresh install of ResearchQ on macOS, Linux, and Windo
 | Node.js | ≥ 20.19 (LTS) | Check with `node -v` — Vite 7 needs 20.19+ |
 | pnpm | ≥ 9 | Or use `npm` / `yarn` with equivalent commands |
 | Build toolchain | C/C++ compiler + Python 3 | Needed for `better-sqlite3` native compilation |
-| LLM API key | One of: Vercel AI Gateway OR Google AI Studio | Free tiers of both are sufficient for evaluation |
+| AI provider key | Optional | Claude, Gemini, OpenAI or Vercel AI Gateway. Added later on the Settings page. |
 | Disk space | ~300 MB for dependencies, plus your paper data | SQLite database grows with your corpus |
 
 ### Build toolchain by OS
@@ -35,50 +35,15 @@ pnpm install
 
 If `pnpm install` fails on the `better-sqlite3` step, see [Troubleshooting](#troubleshooting).
 
-### 2. Configure
-
-```bash
-cp .env.example .env
-```
-
-Open `.env` and set **one** of the LLM keys:
-
-```env
-# Option A — use the Vercel AI Gateway (default, has a free tier)
-LLM_PROVIDER=gateway
-AI_GATEWAY_KEY=vck_...
-
-# Option B — use Google AI Studio directly
-LLM_PROVIDER=google
-GOOGLE_GENERATIVE_AI_API_KEY=...
-```
-
-- Get a Vercel AI Gateway key: https://vercel.com/ai-gateway
-- Get a Google AI Studio key: https://aistudio.google.com/apikey
-
-Optional but recommended:
-
-```env
-OPENALEX_EMAIL=you@example.com   # puts you in OpenAlex's faster polite-pool
-```
-
-Full env-var reference: [configuration.md](configuration.md).
-
-### 3. Create the database
-
-```bash
-pnpm db:push
-```
-
-This creates `./data/researchq.db` and writes the schema. Safe to re-run.
-
-### 4. Start the dev server
+### 2. Start
 
 ```bash
 pnpm dev
 ```
 
-Open http://localhost:5173. You'll be redirected to `/projects/new` because the database is empty. See [quickstart.md](quickstart.md) for what to do from there.
+Open http://localhost:5173. The database is created on first start, and you land on the page for your first project. See [quickstart.md](quickstart.md) for what to do from there.
+
+There is nothing to configure first. API keys go on the **Settings** page. To change where the database or PDFs are kept, or to require a login, copy `.env.example` to `.env`; see [configuration.md](configuration.md).
 
 ---
 
@@ -120,7 +85,7 @@ pnpm build
 pnpm preview    # quick local test
 ```
 
-The output is a Node.js server (via `@sveltejs/adapter-node`). Deploy the `build/` directory behind any Node-capable host (a VM, a container, Digital Ocean App Platform, Fly.io, etc.). Make sure the `.env` values are set on the host.
+Start it with `pnpm start`. The output is a Node.js server (via `@sveltejs/adapter-node`), which reads its settings from the environment, not from `.env`. Deploy the `build/` directory behind any Node-capable host (a VM, a container, Digital Ocean App Platform, Fly.io, etc.). Make sure the `.env` values are set on the host.
 
 ---
 
@@ -138,25 +103,17 @@ The `better-sqlite3` package builds a native module on install. If that fails:
 
 You set `DB_DIALECT=postgres` but didn't set `DATABASE_URL`. Either set both, or unset `DB_DIALECT` to fall back to SQLite.
 
-### "AI_GATEWAY_KEY is not set (LLM_PROVIDER=gateway)" / "GOOGLE_GENERATIVE_AI_API_KEY is not set (LLM_PROVIDER=google)"
+### "… didn't accept the API key"
 
-You haven't provided the key for the provider you selected. See step 2 of the default install.
+Open **Settings**, replace the key, and press **Test**. Keys saved there are used instead of any in `.env`.
 
 ### The page loads forever on the project creation screen
 
-The AI setup call can take 10–30 seconds depending on your LLM provider and region. Open the browser dev tools network tab — a stuck request to `/api/projects/.../setup` usually means the LLM call is waiting on a response. If it eventually fails, check the server logs in the terminal where you ran `pnpm dev`.
+AI setup can take 10–30 seconds, depending on your provider. If it fails, the page says why, and **Continue without AI** creates the project anyway.
 
 ### I want to start over from scratch
 
-Delete the database file and re-push:
-
-```bash
-rm -rf data/                  # or: del data\ on Windows
-pnpm db:push
-pnpm dev
-```
-
-This wipes all projects, papers, and search history.
+Stop the server, delete the `data/` folder, and start again. This wipes all projects, papers, downloaded PDFs, saved keys and search history.
 
 ### More help
 

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { APICallError, RetryError } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
-import { extractJson, generateStructured, MalformedLlmOutputError } from './llm';
+import {
+	AiNotConfiguredError,
+	describeAiError,
+	extractJson,
+	generateStructured,
+	getModel,
+	MalformedLlmOutputError
+} from './llm';
 
 const schema = z.object({ items: z.array(z.string()) });
 
@@ -22,26 +30,26 @@ function modelReturning(text: string, finishReason: 'stop' | 'length' = 'stop') 
 describe('generateStructured', () => {
 	it('returns schema-valid JSON', async () => {
 		await expect(
-			generateStructured(schema, 'p', modelReturning('{"items":["a"]}'))
+			generateStructured('details', schema, 'p', modelReturning('{"items":["a"]}'))
 		).resolves.toEqual({ items: ['a'] });
 	});
 
 	it('falls back to lenient parsing when the model wraps JSON in a code fence', async () => {
 		const text = 'Here you go:\n```json\n{"items":["a","b"]}\n```';
-		await expect(generateStructured(schema, 'p', modelReturning(text))).resolves.toEqual({
+		await expect(generateStructured('details', schema, 'p', modelReturning(text))).resolves.toEqual({
 			items: ['a', 'b']
 		});
 	});
 
 	it('throws MalformedLlmOutputError for output that does not match the schema', async () => {
 		await expect(
-			generateStructured(schema, 'p', modelReturning('{"items": 3}'))
+			generateStructured('details', schema, 'p', modelReturning('{"items": 3}'))
 		).rejects.toBeInstanceOf(MalformedLlmOutputError);
 	});
 
 	it('throws MalformedLlmOutputError when the model stops early', async () => {
 		await expect(
-			generateStructured(schema, 'p', modelReturning('{"items": ["a"', 'length'))
+			generateStructured('details', schema, 'p', modelReturning('{"items": ["a"', 'length'))
 		).rejects.toBeInstanceOf(MalformedLlmOutputError);
 	});
 
@@ -51,9 +59,35 @@ describe('generateStructured', () => {
 				throw new Error('network down');
 			}
 		});
-		const err = await generateStructured(schema, 'p', failing).catch((e) => e);
+		const err = await generateStructured('details', schema, 'p', failing).catch((e) => e);
 		expect(err).not.toBeInstanceOf(MalformedLlmOutputError);
 		expect(String(err.message)).toContain('network down');
+	});
+});
+
+describe('describeAiError', () => {
+	const config = { provider: 'openai', apiKey: 'k', model: 'some-model' } as const;
+	const failure = (statusCode?: number) =>
+		new APICallError({ message: 'details', url: 'https://x', requestBodyValues: {}, statusCode });
+
+	it('says what to do about a bad key, a missing model and a spent quota', async () => {
+		expect(await describeAiError(failure(401), config)).toContain('OpenAI didn’t accept the API key');
+		expect(await describeAiError(failure(404), config)).toContain('“some-model”');
+		expect(await describeAiError(failure(429), config)).toContain('quota');
+		expect(await describeAiError(failure(), config)).toContain('Couldn’t reach OpenAI');
+	});
+
+	it('looks inside retry errors and passes other errors through', async () => {
+		const retried = new RetryError({ message: 'x', reason: 'maxRetriesExceeded', errors: [failure(429)] });
+		expect(await describeAiError(retried, config)).toContain('quota');
+		expect(await describeAiError(new Error('plain'), config)).toBe('plain');
+	});
+});
+
+describe('getModel', () => {
+	it('explains that AI is off when nothing is configured', async () => {
+		await expect(getModel('details')).rejects.toBeInstanceOf(AiNotConfiguredError);
+		await expect(generateStructured('details', schema, 'p')).rejects.toBeInstanceOf(AiNotConfiguredError);
 	});
 });
 

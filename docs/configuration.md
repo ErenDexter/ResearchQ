@@ -1,192 +1,138 @@
 # Configuration
 
-All configuration lives in `.env`. This document explains every variable, the tradeoffs between choices, and common patterns.
-
-The authoritative machine-readable reference is [.env.example](../.env.example) — if this document and that file ever disagree, the `.env.example` wins.
+Most things are set on the **Settings** page and stored in the database. Environment variables cover what the server needs before it starts, and still work as a fallback for keys.
 
 ---
 
-## Quick reference
+## The Settings page
 
-| Variable | Purpose | Default | Required? |
-|---|---|---|---|
-| `DB_DIALECT` | `sqlite` or `postgres` | `sqlite` | No |
-| `DATABASE_URL` | SQLite file path **or** Postgres connection string | `./data/researchq.db` | No |
-| `LLM_PROVIDER` | `gateway` or `google` | `gateway` | No |
-| `LLM` | Gemini model identifier | `google/gemini-3.1-flash-lite` | No |
-| `AI_GATEWAY_KEY` | Vercel AI Gateway API key | — | Yes (gateway mode) |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | Google AI Studio API key | — | Yes (google mode) |
-| `OPENALEX_EMAIL` | Your email for the OpenAlex "polite pool" | — | Recommended |
-| `OPENALEX_API_KEY` | OpenAlex premium API key | — | No |
-| `AUTH_USERNAME` / `AUTH_PASSWORD` | HTTP Basic auth for the whole app (both must be set) | — | Yes, if internet-facing |
-| `ALLOWED_HOSTS` | Extra hostnames the dev server accepts (comma-separated) | — | No |
+| Section | What it holds |
+|---|---|
+| **OpenAlex** | API key (free), a contact email, and whether new searches look for open-access papers only |
+| **AI** | Provider, its API key, the model, and whether new searches are screened with AI |
+| **Following reference lists** | Whether searches continue through reference lists by default, and how far |
+| **PDF downloads** | Which sources are tried: OpenAlex's own copies, open-access links, Unpaywall |
+
+Saving a key tests it with one small request. After that, the page only ever shows its last four characters.
+
+**How keys are stored.** Keys are kept in ResearchQ's database, unencrypted, and are never sent to the browser. Protect the database file or server as you would a `.env` file. Anyone who can open ResearchQ can replace the keys and spend their quota, so set a login on any shared server (see [Access control](#access-control)).
+
+### OpenAlex key
+
+| | Without a key | With a free key |
+|---|---|---|
+| Daily allowance | $0.10, shared by your network | $1 |
+| Results per search | First 10,000 | All |
+| OpenAlex's PDF copies | No | $0.01 each, so about 100 a day for free |
+
+Prices are OpenAlex's, as of December 2026. See [their pricing](https://help.openalex.org/access/pricing/).
+
+### Contact email
+
+Sent to OpenAlex and Unpaywall with each request. Unpaywall only answers requests that carry one, so without it that source is skipped.
+
+### AI provider
+
+AI is optional. When it is off, or has no key, searches finish normally and new papers wait for a person to screen them.
+
+| Provider | Default model |
+|---|---|
+| Claude | `claude-haiku-5-5` |
+| Gemini | `gemini-3.1-flash-lite` |
+| OpenAI | `gpt-5.4-nano` |
+| Vercel AI Gateway | `google/gemini-3.1-flash-lite` |
+
+The defaults are the providers' small, inexpensive models, which suit screening. Use a larger one if screening makes too many wrong calls, or for drafting review sections. The model field suggests the models your key can use, and accepts any other name.
+
+Each provider keeps its own key and model, so you can switch back and forth. Changing the model affects new calls only.
+
+---
+
+## The Spending page
+
+Shows what AI and OpenAlex cost in US dollars, and holds the spending cap.
+
+### The cap
+
+Set an amount, and whether it counts each day, each month or everything so far. Days and months start at midnight UTC. There is no cap until you set one.
+
+Before each call, ResearchQ works out the most that call could cost and only makes it if that fits under the cap. So spending stays below the cap, also when several papers are read at once, and work usually stops a little before it. How little depends on the model: at most a few cents with the default models, about 40 cents with Claude Opus 5.5, and more with the most expensive ones.
+
+When the cap stops a search, what it found and every decision made so far are saved. Raise the cap and press **Continue**, or press **Finish without AI**. Nothing already paid for is done again.
+
+A cap covers what ResearchQ spends. It doesn't know about other programs that use the same key, so for a limit on the whole account, set one with your provider too.
+
+### Prices
+
+Providers report tokens, not dollars, so ResearchQ multiplies them by the model's price. Prices come from the providers' own price pages, copied into each release, and from [Vercel's public price list](https://ai-gateway.vercel.sh/v1/models), fetched once a day. If the two disagree, the higher one counts. Vercel AI Gateway reports what it charged, and that figure is used as it is.
+
+- **On a free plan?** Set the model's price to 0 on the Spending page.
+- **A discount, or a model ResearchQ doesn't know?** Enter your own price. With a cap set, a model without a price isn't used, because the cap couldn't be kept.
+
+Your provider's bill is what counts. It can differ a little, for example when a connection broke before an answer arrived: ResearchQ then counts the most that call could have cost, and says so.
+
+### OpenAlex
+
+Use inside OpenAlex's free daily allowance is shown but isn't spending, and the cap doesn't apply to it. Calls paid from credit you bought do count, and stop at the cap.
+
+---
+
+## Environment variables
+
+Put them in `.env` for `pnpm dev`, or in the server's environment in production. See [.env.example](../.env.example).
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `DB_DIALECT` | `sqlite` or `postgres` | `sqlite` |
+| `DATABASE_URL` | SQLite file path, or Postgres connection string | `./data/researchq.db` |
+| `PAPERS_DIR` | Folder for downloaded PDFs | `./data/papers` |
+| `AUTH_USERNAME`, `AUTH_PASSWORD` | Login for the whole app; both must be set | none |
+| `BODY_SIZE_LIMIT` | Largest PDF you can add by hand, in production | `512K` (`pnpm start` sets `200M`) |
+| `PRICE_LIST` | `off` to never fetch current model prices, for servers without internet access | on |
+| `ALLOWED_HOSTS` | Extra hostnames for `pnpm dev`, comma-separated | none |
+
+### Keys from the environment
+
+Used only where nothing is saved on the Settings page: `OPENALEX_API_KEY`, `OPENALEX_EMAIL`, `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `OPENAI_API_KEY`, `AI_GATEWAY_KEY`, `LLM_PROVIDER` (`anthropic`, `google`, `openai` or `gateway`) and `LLM` (the model).
 
 ---
 
 ## Database
 
-### `DB_DIALECT`
+**SQLite** (default) needs no setup. The file is created on first start, and new versions add their tables and columns by themselves. Nothing is ever dropped.
 
-Selects the database backend.
+**Postgres** 14 or later suits shared servers. Set `DB_DIALECT=postgres` and `DATABASE_URL`, then run `pnpm db:push:pg` once, and again after every upgrade.
 
-- `sqlite` (default) — local file, zero configuration, perfect for single-user self-hosted use. All data stays on the user's disk.
-- `postgres` — Postgres 14+, useful for shared deployments where multiple people need to collaborate on the same review.
+Moving a project between the two is not automatic, so choose before you start.
 
-Changing the dialect mid-project requires a manual data migration — it's not automatic. Pick one when you start a project.
+### Changing the schema during development
 
-### `DATABASE_URL`
-
-Meaning depends on `DB_DIALECT`.
-
-**SQLite mode:**
-- A filesystem path. Relative paths are resolved against `process.cwd()`.
-- Default when unset: `./data/researchq.db`. The `data/` directory is created automatically.
-- Example: `./data/my-review.db`, `/home/me/reviews/project.db`, `C:\Users\me\researchq.db`.
-
-**Postgres mode:**
-- A standard Postgres connection string.
-- Example: `postgresql://user:password@localhost:5432/researchq?sslmode=require`.
-- Must be reachable from the server — test with `psql "$DATABASE_URL"` first.
-
-### Applying the schema
-
-- SQLite: `pnpm db:push`
-- Postgres: `pnpm db:push:pg`
-
-Both are safe to re-run. `drizzle-kit` computes a diff between your schema files and the live database and applies only the differences.
-
-**After upgrading ResearchQ, re-run the push command** — new releases can add columns or indexes. For example, the release that made papers unique *per project* (so two projects can both contain the same paper) drops the old global unique index on `papers.openalex_id`, adds a `(project_id, openalex_id)` unique index and a `relevance_source` column. Existing data is kept.
-
-### Changing schema during development
-
-1. Edit **both** [schema.sqlite.ts](../src/lib/server/db/schema.sqlite.ts) and [schema.pg.ts](../src/lib/server/db/schema.pg.ts) — keep them in lockstep.
-2. Run `pnpm db:push` (or `db:push:pg`).
-3. Drizzle may prompt for confirmation on destructive changes (drops, renames) — answer deliberately.
-
----
-
-## LLM
-
-ResearchQ uses the Vercel AI SDK (`ai` package) to reach a Gemini model. Two providers are supported; pick whichever is easier to get a key for.
-
-### `LLM_PROVIDER`
-
-- `gateway` (default) — **Vercel AI Gateway**. A proxy in front of Gemini (and several other providers). Free tier available. Sign up at https://vercel.com/ai-gateway.
-- `google` — **Google AI Studio direct**. A native Google API key. Sign up at https://aistudio.google.com/apikey.
-
-**Which should I use?**
-
-| Use `gateway` if... | Use `google` if... |
-|---|---|
-| You don't already have a Google account set up for AI Studio | You already have an AI Studio key |
-| You want one key that also works for OpenAI/Anthropic models via Vercel | You want to avoid an extra proxy hop |
-| You want Vercel's free monthly credit | You want maximum rate limits (AI Studio's tier is generous) |
-
-Both produce equivalent results for ResearchQ's workloads.
-
-### `LLM`
-
-The Gemini model identifier. The `google/` prefix is optional — the tool adds or strips it to match the active provider.
-
-Reasonable choices (as of October 2026 — Google adds and retires models regularly):
-
-- `gemini-3.1-flash-lite` (default) — fast and cheapest; good enough for screening and extraction.
-- `gemini-3.8-flash` — higher quality on complex prompts (synthesis outputs), still fast, several times the price.
-- `gemini-pro-latest` — highest quality, slower and much more expensive; use when screening precision really matters.
-
-**Recommendation:** start with the default for everything. Once you have some output to evaluate, try a stronger model on relevance screening if the AI is making too many wrong calls.
-
-**Retired models.** Google shuts down older models (`gemini-2.0-flash` is gone, and the 2.5 family is no longer offered to new API keys). If AI calls fail with *"This model … is no longer available"*, the message names the replacement — set `LLM` to it and restart. The `*-latest` aliases (`gemini-flash-lite-latest`, `gemini-flash-latest`) are kept pointing at a current model, so they avoid this, but the model behind them — and its behaviour and price — can change without notice, which matters for a reproducible review.
-
-You can change the model any time — set it, restart the server, and subsequent AI calls use the new model. Past extractions are not re-run automatically.
-
-### `AI_GATEWAY_KEY` / `GOOGLE_GENERATIVE_AI_API_KEY`
-
-Credentials for the chosen provider. Only the one for your active `LLM_PROVIDER` is required. Keep these out of version control — they're in `.gitignore` by default.
-
----
-
-## OpenAlex
-
-### `OPENALEX_EMAIL`
-
-Optional but recommended. OpenAlex operates two request pools:
-
-- **Anonymous pool** — lower rate limits, slower under load.
-- **Polite pool** — higher rate limits, faster; you opt in by sending your email in the `mailto` query parameter or `User-Agent` header.
-
-Set `OPENALEX_EMAIL=you@example.com`. OpenAlex uses it only to contact you if your traffic pattern looks like abuse — they don't spam, newsletter, or sell it. See their [rate-limit docs](https://docs.openalex.org/how-to-use-the-api/rate-limits-and-authentication).
-
-### `OPENALEX_API_KEY`
-
-Optional. If you have an OpenAlex premium key, set it here and it is sent as the `api_key` parameter on every request.
+1. Edit both [schema.sqlite.ts](../src/lib/server/db/schema.sqlite.ts) and [schema.pg.ts](../src/lib/server/db/schema.pg.ts).
+2. Added tables, columns and indexes reach SQLite on the next start. For renames, type changes or removals, run `pnpm db:push`.
 
 ---
 
 ## Access control
 
-### `AUTH_USERNAME` / `AUTH_PASSWORD`
+ResearchQ has no user accounts. With `AUTH_USERNAME` and `AUTH_PASSWORD` set, every page and API request asks for that login.
 
-ResearchQ has no user accounts. When **both** variables are set, every page and API request requires HTTP Basic auth with these credentials (the browser shows a login prompt once and then remembers it). When either is empty, the app is open to anyone who can reach it.
+- **On your own computer:** leave them empty.
+- **On anything others can reach:** set both. Without them, anyone with the address can read your data, delete projects and spend your AI and OpenAlex quota.
+- Use HTTPS, because the login is only encoded, not encrypted.
 
-- **Local, single-user:** leave them empty.
-- **Anything reachable from the internet** (Diploi, a VPS, a shared lab server): set both. Without them, anyone with the URL can read your data, delete projects and spend your LLM quota.
-- Always serve Basic auth over HTTPS — the credentials are only base64-encoded. Diploi and most reverse proxies terminate TLS for you.
-
-For institutional SSO or per-user accounts, put ResearchQ behind an auth proxy (oauth2-proxy, Caddy, Authelia) instead.
+For accounts per person, put ResearchQ behind an auth proxy such as oauth2-proxy, Caddy or Authelia.
 
 ---
 
-## Common configurations
-
-### Local, single-user, default stack
-
-```env
-LLM_PROVIDER=gateway
-AI_GATEWAY_KEY=vck_...
-OPENALEX_EMAIL=you@example.com
-```
-
-That's it. SQLite + the default model + OpenAlex polite pool — works out of the box.
-
-### Local, single-user, direct Google
-
-```env
-LLM_PROVIDER=google
-GOOGLE_GENERATIVE_AI_API_KEY=...
-LLM=gemini-3.1-flash-lite
-OPENALEX_EMAIL=you@example.com
-```
-
-### Shared Postgres deployment
+## Example: shared server
 
 ```env
 DB_DIALECT=postgres
 DATABASE_URL=postgresql://user:password@db.example.com:5432/researchq?sslmode=require
-LLM_PROVIDER=gateway
-AI_GATEWAY_KEY=vck_...
-OPENALEX_EMAIL=team@example.com
+PAPERS_DIR=/srv/researchq/papers
 AUTH_USERNAME=team
 AUTH_PASSWORD=a-long-random-password
+BODY_SIZE_LIMIT=200M
 ```
 
-Behind a reverse proxy, terminate TLS at the proxy and keep the Node process on localhost. ResearchQ has no per-user accounts — set `AUTH_USERNAME`/`AUTH_PASSWORD` for a shared login, or put it behind an auth layer (oauth2-proxy, institutional SSO, etc.).
-
-### Higher precision at higher cost
-
-```env
-LLM=gemini-pro-latest
-```
-
-Use when you're doing a critical review and want to trade speed for screening precision. A 500-paper topic search goes from ~40 seconds to a few minutes, and AI call cost rises accordingly.
-
----
-
-## What is NOT configurable via env
-
-Some things live in code, not environment variables:
-
-- **Prompts** — in [src/lib/server/prompts.ts](../src/lib/server/prompts.ts). Edit the file if you want to tune them.
-- **Methodologies and phases** — in [src/lib/server/db/seed-methodologies.ts](../src/lib/server/db/seed-methodologies.ts).
-- **Output-type registry** — in [src/lib/server/literature-review.ts](../src/lib/server/literature-review.ts).
-- **Project-specific relevance definition, criteria, dimensions, and keywords** — set per-project in the UI and stored in the database.
+Add the API keys on the Settings page once it is running.

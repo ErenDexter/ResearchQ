@@ -17,7 +17,10 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 
 	if (body.status !== undefined) {
 		if (!PHASE_STATUSES.includes(body.status)) {
-			return json({ error: `status must be one of: ${PHASE_STATUSES.join(', ')}` }, { status: 400 });
+			return json(
+				{ error: `status must be one of: ${PHASE_STATUSES.join(', ')}` },
+				{ status: 400 }
+			);
 		}
 		updates.status = body.status;
 		updates.completedAt = body.status === 'completed' ? new Date().toISOString() : null;

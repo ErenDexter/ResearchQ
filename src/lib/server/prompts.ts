@@ -22,11 +22,14 @@ export interface PaperInput {
 
 // ─── Relevance Filter Prompt ───────────────────────────────────────
 
+/** Covers any real abstract; guards against records whose "abstract" is the whole paper. */
+const MAX_ABSTRACT_CHARS = 4000;
+
 export function buildRelevanceFilterPrompt(ctx: PromptContext, papers: PaperInput[]): string {
 	const paperList = papers
 		.map(
 			(p, i) =>
-				`[${i}]\nTitle: ${p.title}\nAbstract: ${p.abstract.slice(0, 500) || 'No abstract available'}\nKeywords: ${p.keywords.join(', ')}`
+				`[${i}]\nTitle: ${p.title}\nAbstract: ${p.abstract.slice(0, MAX_ABSTRACT_CHARS) || 'No abstract available'}\nKeywords: ${p.keywords.join(', ')}`
 		)
 		.join('\n\n---\n\n');
 
@@ -54,7 +57,9 @@ ${notRelevantCriteria}
 Respond with a JSON object {"results": [...]} containing exactly one entry per paper, with these fields:
 - "index": the paper's number shown in brackets, e.g. 0 for [0]
 - "isRelevant": boolean
-- "confidence": number between 0 and 1
+- "confidence": number between 0 and 1, how sure you are of the decision
+
+Some papers have no abstract. Judge those from the title, and lower the confidence to match.
 
 Papers:
 
@@ -244,4 +249,95 @@ Generate the following to configure this research tool:
    - "notRelevant": array of 3-4 criteria that make a paper NOT relevant (exclusion criteria)
 
 Respond ONLY with a valid JSON object containing these 4 fields. No other text.`;
+}
+
+// ─── Search Plan Prompts ───────────────────────────────────────────
+
+export interface SearchPlanOptions {
+	titleAbstractOnly: boolean;
+	openAccessOnly: boolean;
+	/** Searches already in the plan, which shouldn't be suggested again. */
+	existing: string[];
+	/** What the person asked for, in their own words. */
+	request?: string;
+}
+
+/** The query language, as ResearchQ hands it to OpenAlex. */
+const syntaxFor = ({ titleAbstractOnly }: Pick<SearchPlanOptions, 'titleAbstractOnly'>) =>
+	`How these searches work:
+- They run on OpenAlex, which searches ${titleAbstractOnly ? 'titles and abstracts only' : 'titles, abstracts and full texts'}.
+- Use AND, OR and NOT in capitals, (brackets) to group, and "double quotes" for exact phrases.
+- Words are stemmed, so "simulation" also finds "simulations". There are no wildcards and no field tags.
+- Never use commas or semicolons: ResearchQ splits a search at them into separate searches.
+- Results arrive best match first, and each search keeps only its best few hundred, so a precise search beats a broad one.`;
+
+function describeProject(ctx: PromptContext): string {
+	const criteria = (items: string[]) => items.map((c) => `- ${c}`).join('\n') || '- (none given)';
+	return `Project: "${ctx.projectName}"
+
+${ctx.projectDescription}
+
+${ctx.relevanceDefinition ? `What counts as relevant: ${ctx.relevanceDefinition}\n\n` : ''}A paper belongs if it:
+${criteria(ctx.relevanceCriteria.relevant)}
+
+A paper does not belong if it:
+${criteria(ctx.relevanceCriteria.notRelevant)}${ctx.baseKeywords.length ? `\n\nThe project's keywords: ${ctx.baseKeywords.slice(0, 40).join('; ')}` : ''}`;
+}
+
+export function buildSearchPlanPrompt(ctx: PromptContext, options: SearchPlanOptions): string {
+	return `You are an expert in systematic literature searching. Plan the searches for this literature review.
+
+${describeProject(ctx)}
+
+${syntaxFor(options)}
+
+Write 5 to 8 searches that together find the papers this review needs${options.openAccessOnly ? ' (only open-access papers will be kept)' : ''}. Each search covers one part of the topic, such as one kind of study, method or product, so that they overlap little. Aim for each to match between 50 and 2,000 papers.
+${options.request ? `\nThe researcher asked: "${options.request}"\n` : ''}${options.existing.length ? `\nThe plan already has these searches. Don't repeat them; cover what they miss:\n${options.existing.map((q) => `- ${q}`).join('\n')}\n` : ''}
+Respond with a JSON object {"searches": [...]}, one entry per search, with these fields:
+- "label": a short name of up to 40 characters, e.g. "Process simulation"
+- "query": the search itself, following the rules above
+- "note": one sentence on what this search covers and why the review needs it
+
+Respond ONLY with the JSON object. No other text.`;
+}
+
+export interface SearchToRevise {
+	label: string;
+	query: string;
+	note: string;
+	/** How many papers it matched, or null when OpenAlex couldn't run it. */
+	matches: number | null;
+	problem: string | null;
+}
+
+export function buildSearchRevisionPrompt(
+	ctx: PromptContext,
+	options: Pick<SearchPlanOptions, 'titleAbstractOnly' | 'openAccessOnly'>,
+	searches: SearchToRevise[]
+): string {
+	const list = searches
+		.map(
+			(s, i) =>
+				`[${i}] ${s.label}\nQuery: ${s.query}\nPurpose: ${s.note}\nResult: ${
+					s.problem
+						? `OpenAlex couldn't run it: ${s.problem}`
+						: `${s.matches} matching papers${options.openAccessOnly ? ' with open access' : ''}`
+				}`
+		)
+		.join('\n\n');
+	return `You are an expert in systematic literature searching. Some planned searches for this literature review need revising.
+
+${describeProject(ctx)}
+
+${syntaxFor(options)}
+
+These searches were tried on OpenAlex:
+
+${list}
+
+Revise each so that it keeps its purpose but matches between 50 and 2,000 papers: narrow a search that matches too many, for example by adding a required term with AND; broaden one that matches too few, for example with OR synonyms or fewer required terms; and fix one that couldn't run.
+
+Respond with a JSON object {"searches": [...]} with exactly one entry per search above, in the same order, with the fields "label", "query" and "note".
+
+Respond ONLY with the JSON object. No other text.`;
 }

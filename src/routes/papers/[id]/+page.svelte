@@ -1,353 +1,194 @@
 <script lang="ts">
-	import Card from '$lib/components/ui/Card.svelte';
+	import Pencil from 'lucide-svelte/icons/pencil';
+	import Trash2 from 'lucide-svelte/icons/trash-2';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { api, attempt } from '$lib/api';
+	import { doiUrl, fmt, plural, sentence } from '$lib/format';
+	import { isStated, plainTitle } from '$lib/papers';
+	import { screeningSourceLabel } from '$lib/screening';
+	import Decision from '$lib/components/Decision.svelte';
+	import PdfControl from '$lib/components/PdfControl.svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import {
-		ArrowLeft,
-		ExternalLink,
-		Calendar,
-		MapPin,
-		Users,
-		Tag,
-		Microscope,
-		Target,
-		Globe,
-		Save
-	} from 'lucide-svelte';
-	import { page } from '$app/stores';
-	import { screeningDecision, SCREENING_DECISION_LABELS, screeningSourceLabel } from '$lib/screening';
+	import { confirm } from '$lib/components/ui/confirm.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
+	import TextArea from '$lib/components/ui/TextAreaField.svelte';
+	import TextField from '$lib/components/ui/TextField.svelte';
 
-	let paper = $state<any>(null);
-	let savingDecision = $state(false);
+	let { data } = $props();
+	const paper = $derived(data.paper);
+	const title = $derived(plainTitle(paper.title));
+	const workId = $derived(paper.openalexId?.match(/W\d+$/)?.[0]);
+	let decision = $derived(paper.isRelevant);
 
-	/** Records a manual screening decision (true = include, false = exclude). */
-	async function setDecision(isRelevant: boolean) {
-		savingDecision = true;
-		const res = await fetch(`/api/papers/${paper.id}`, {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ isRelevant })
-		});
-		if (res.ok) {
-			const updated = await res.json();
-			paper = { ...paper, isRelevant: updated.isRelevant, relevanceSource: updated.relevanceSource };
-		}
-		savingDecision = false;
-	}
-	let loading = $state(true);
+	const fields = [
+		{ key: 'summary', label: 'Summary', long: true },
+		{ key: 'methodologySummary', label: 'Method', long: true },
+		{ key: 'targetPopulation', label: 'Studied', long: false },
+		{ key: 'focusedRegion', label: 'Region', long: false },
+		{ key: 'platformDomain', label: 'Field', long: false }
+	] as const;
+	const known = $derived(fields.filter((f) => isStated(paper[f.key])));
+
 	let editing = $state(false);
-	let editForm = $state<any>({});
-
-	async function loadPaper() {
-		loading = true;
-		const res = await fetch(`/api/papers/${$page.params.id}`);
-		if (res.ok) {
-			paper = await res.json();
-			editForm = {
-				summary: paper.summary || '',
-				methodologySummary: paper.methodologySummary || '',
-				targetPopulation: paper.targetPopulation || '',
-				focusedRegion: paper.focusedRegion || '',
-				platformDomain: paper.platformDomain || ''
-			};
+	let form = $state<Record<string, string>>({});
+	let saving = $state(false);
+	function edit() {
+		form = Object.fromEntries(fields.map((f) => [f.key, paper[f.key] ?? '']));
+		editing = true;
+	}
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		saving = true;
+		if (await attempt(() => api('PATCH', `/api/papers/${paper.id}`, form))) {
+			await invalidateAll();
+			editing = false;
 		}
-		loading = false;
+		saving = false;
 	}
 
-	$effect(() => {
-		loadPaper();
-	});
-
-	async function savePaper() {
-		const res = await fetch(`/api/papers/${paper.id}`, {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(editForm)
+	async function remove() {
+		const sure = await confirm({
+			title: 'Delete this paper?',
+			body: 'It is removed from the project together with its PDF, and later searches may find it again. To keep it out for good, exclude it instead.',
+			action: 'Delete paper',
+			danger: true
 		});
-		if (res.ok) {
-			paper = { ...paper, ...editForm };
-			editing = false;
+		if (sure && (await attempt(() => api('DELETE', `/api/papers/${paper.id}`)))) {
+			await goto('/papers', { invalidateAll: true });
 		}
 	}
 </script>
 
-<div class="space-y-6">
-	<!-- Back button -->
-	<a
-		href="/papers"
-		class="inline-flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-900"
-	>
-		<ArrowLeft class="h-4 w-4" />
-		Back to papers
-	</a>
+<PageHeader {title} tab={title.length > 60 ? `${title.slice(0, 60)}…` : title} small crumbs={[{ label: 'Papers', href: '/papers' }]}>
+	{#snippet meta()}
+		{#if paper.publicationYear}<span class="num">{paper.publicationYear}</span>{/if}
+		{#if paper.journalName}<span>{paper.journalName}</span>{/if}
+		{#if paper.citedByCount}<span>Cited {plural(paper.citedByCount, 'time')}</span>{/if}
+		{#if paper.doi}<a href={doiUrl(paper.doi)} target="_blank" rel="noopener" class="link break-all">{paper.doi}</a>{/if}
+	{/snippet}
+	{#snippet actions()}
+		<Decision paperId={paper.id} bind:value={decision} labels onchange={() => void setTimeout(() => void invalidateAll(), 400)} />
+	{/snippet}
+</PageHeader>
 
-	{#if loading}
-		<p class="py-12 text-center text-sm text-zinc-500">Loading...</p>
-	{:else if !paper}
-		<p class="py-12 text-center text-sm text-zinc-500">Paper not found.</p>
-	{:else}
-		<!-- Title -->
-		<div>
-			<h1 class="text-xl font-bold text-zinc-900 leading-tight">{paper.title}</h1>
-			<div class="mt-3 flex flex-wrap items-center gap-2">
-				{#if paper.publicationYear}
-					<Badge variant="outline">
-						<Calendar class="mr-1 h-3 w-3" />
-						{paper.publicationYear}
-					</Badge>
-				{/if}
-				{#if paper.isRelevant}
-					<Badge variant="success">Relevant</Badge>
-				{:else if paper.isRelevant === false}
-					<Badge variant="destructive">Not relevant</Badge>
+<div class="grid gap-x-10 gap-y-12 lg:grid-cols-12">
+	<div class="space-y-12 lg:col-span-8">
+		<Section title="Abstract" i={1}>
+			<p class="max-w-[72ch] text-[15px] leading-[1.6] text-fg-2">
+				{paper.abstract || 'OpenAlex has no abstract for this paper.'}
+			</p>
+		</Section>
+
+		<Section title="Details" description="Read from the title and abstract by the AI, or written by you." i={2}>
+			{#snippet actions()}
+				{#if !editing}<Button size="sm" variant="ghost" onclick={edit}><Pencil strokeWidth={1.75} /> Edit</Button>{/if}
+			{/snippet}
+			{#if editing}
+				<form onsubmit={save} class="max-w-[680px] space-y-4">
+					{#each fields as field (field.key)}
+						{#if field.long}
+							<TextArea label={field.label} rows={2} bind:value={form[field.key]} />
+						{:else}
+							<TextField label={field.label} bind:value={form[field.key]} />
+						{/if}
+					{/each}
+					<div class="flex gap-2">
+						<Button type="submit" variant="primary" loading={saving}>Save</Button>
+						<Button variant="ghost" onclick={() => (editing = false)}>Cancel</Button>
+					</div>
+				</form>
+			{:else if known.length === 0}
+				<p class="text-[13px] text-fg-3">Nothing noted yet. Details are filled in when AI screening includes a paper, or you can write them yourself.</p>
+			{:else}
+				<dl class="space-y-4">
+					{#each known as field (field.key)}
+						<div class="grid gap-x-6 gap-y-0.5 sm:grid-cols-[8rem_1fr]">
+							<dt class="text-[12.5px] text-fg-3">{field.label}</dt>
+							<dd class="max-w-[68ch] text-[13.5px]">{paper[field.key]}</dd>
+						</div>
+					{/each}
+				</dl>
+			{/if}
+		</Section>
+
+		{#if paper.analysisTags.length > 0}
+			<Section title="Analysis" description="How this paper fits the project’s dimensions." i={3}>
+				<dl class="space-y-4">
+					{#each paper.analysisTags as tag (tag.dimension)}
+						<div class="grid gap-x-6 gap-y-0.5 sm:grid-cols-[8rem_1fr]">
+							<dt class="text-[12.5px] text-fg-3">{sentence(tag.dimension)}</dt>
+							<dd class="max-w-[68ch] text-[13.5px]">{tag.value}</dd>
+						</div>
+					{/each}
+				</dl>
+			</Section>
+		{/if}
+
+		{#if paper.authors.length > 0}
+			<Section title={plural(paper.authors.length, 'author')} i={4} flush>
+				<ul>
+					{#each paper.authors as author, i (i)}
+						<li class="row flex items-baseline justify-between gap-6 py-2.5">
+							<span class="min-w-0">
+								<a href="/search?type=author&q={encodeURIComponent(author.name)}" class="text-[13.5px] font-medium transition-colors hover:text-accent" title="Search this author’s papers">{author.name}</a>
+								{#if author.affiliation}<span class="block text-[12px] text-fg-3">{author.affiliation}</span>{/if}
+							</span>
+							{#if author.orcid}<a href={author.orcid} target="_blank" rel="noopener" class="link shrink-0 text-[12px]">ORCID</a>{/if}
+						</li>
+					{/each}
+				</ul>
+			</Section>
+		{/if}
+	</div>
+
+	<aside class="space-y-12 lg:col-span-4">
+		<Section title="Full text" i={1}>
+			<PdfControl {paper} detailed />
+		</Section>
+
+		<Section title="Screening" i={2}>
+			<p class="text-[13px] text-fg-2">
+				{#if paper.isRelevant === null}
+					Waiting for a decision.
 				{:else}
-					<Badge variant="outline">Not screened</Badge>
+					{paper.isRelevant ? 'Included' : 'Excluded'}. {screeningSourceLabel(paper.relevanceSource)}{paper.relevanceConfidence !== null
+						? `, ${Math.round(paper.relevanceConfidence * 100)}% sure`
+						: ''}.
 				{/if}
-				{#if paper.doi}
-					<a
-						href="https://doi.org/{paper.doi}"
-						target="_blank"
-						rel="noopener"
-						class="text-xs text-blue-600 hover:underline"
-					>
-						DOI: {paper.doi}
-					</a>
-				{/if}
-				{#if paper.paperUrl}
-					<a
-						href={paper.paperUrl}
-						target="_blank"
-						rel="noopener"
-						class="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
-					>
-						<ExternalLink class="h-3 w-3" />
-						Open paper
-					</a>
-				{/if}
-			</div>
-		</div>
+			</p>
+			{#if paper.linkCount}
+				<p class="mt-2 text-[13px] text-fg-3">Found through reference lists: {plural(paper.linkCount, 'paper')} here {paper.linkCount === 1 ? 'points' : 'point'} to it.</p>
+			{/if}
+		</Section>
 
-		<div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-			<!-- Main content -->
-			<div class="space-y-6 lg:col-span-2">
-				<!-- Authors -->
-				{#if paper.authors?.length}
-					<Card class="p-5">
-						<h2 class="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-900">
-							<Users class="h-4 w-4" />
-							Authors
-						</h2>
-						<div class="space-y-2">
-							{#each paper.authors as author}
-								<div class="flex items-center justify-between">
-									<div>
-										<p class="text-sm font-medium text-zinc-900">{author.name}</p>
-										{#if author.affiliation}
-											<p class="text-xs text-zinc-500">{author.affiliation}</p>
-										{/if}
-									</div>
-									{#if author.orcid}
-										<a
-											href={author.orcid}
-											target="_blank"
-											rel="noopener"
-											class="text-xs text-blue-600 hover:underline"
-										>ORCID</a>
-									{/if}
-								</div>
-							{/each}
-						</div>
-					</Card>
-				{/if}
+		{#if workId}
+			<Section title="Search from here" i={3}>
+				<ul class="space-y-2 text-[13.5px]">
+					<li>
+						<a class="link" href="/search?type=citation_backward&q={workId}">The papers it cites</a>
+						{#if paper.referenceCount}<span class="num text-fg-3"> {fmt(paper.referenceCount)}</span>{/if}
+					</li>
+					<li>
+						<a class="link" href="/search?type=citation_forward&q={workId}">Papers that cite it</a>
+						{#if paper.citedByCount}<span class="num text-fg-3"> {fmt(paper.citedByCount)}</span>{/if}
+					</li>
+					<li><a class="link" href={paper.openalexId} target="_blank" rel="noopener">Its page on OpenAlex</a></li>
+				</ul>
+			</Section>
+		{/if}
 
-				<!-- Abstract -->
-				{#if paper.abstract}
-					<Card class="p-5">
-						<h2 class="mb-3 text-sm font-semibold text-zinc-900">Abstract</h2>
-						<p class="text-sm leading-relaxed text-zinc-700">{paper.abstract}</p>
-					</Card>
-				{/if}
+		{#if paper.keywords.length > 0}
+			<Section title="Keywords" i={4}>
+				<div class="flex flex-wrap gap-1.5">
+					{#each paper.keywords as keyword (keyword.term)}
+						<a href="/papers?keyword={encodeURIComponent(keyword.term)}" class="transition-opacity hover:opacity-70"><Badge>{keyword.term}</Badge></a>
+					{/each}
+				</div>
+			</Section>
+		{/if}
 
-				<!-- AI Summary & Methodology -->
-				<Card class="p-5">
-					<div class="flex items-center justify-between mb-4">
-						<h2 class="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-							<Microscope class="h-4 w-4" />
-							AI-Extracted Metadata
-						</h2>
-						<Button variant="ghost" size="sm" onclick={() => (editing = !editing)}>
-							{editing ? 'Cancel' : 'Edit'}
-						</Button>
-					</div>
-
-					{#if editing}
-						<div class="space-y-4">
-							<div>
-								<label for="editSummary" class="mb-1 block text-xs font-medium text-zinc-500">Summary</label>
-								<textarea
-									id="editSummary"
-									class="w-full rounded border border-zinc-300 px-3 py-2 text-sm"
-									rows="2"
-									bind:value={editForm.summary}
-								></textarea>
-							</div>
-							<div>
-								<label for="editMethodology" class="mb-1 block text-xs font-medium text-zinc-500">Methodology Summary</label>
-								<textarea
-									id="editMethodology"
-									class="w-full rounded border border-zinc-300 px-3 py-2 text-sm"
-									rows="2"
-									bind:value={editForm.methodologySummary}
-								></textarea>
-							</div>
-							<div>
-								<label for="editPopulation" class="mb-1 block text-xs font-medium text-zinc-500">Target Population</label>
-								<input
-									id="editPopulation"
-									type="text"
-									class="w-full rounded border border-zinc-300 px-3 py-2 text-sm"
-									bind:value={editForm.targetPopulation}
-								/>
-							</div>
-							<div>
-								<label for="editRegion" class="mb-1 block text-xs font-medium text-zinc-500">Focused Region</label>
-								<input
-									id="editRegion"
-									type="text"
-									class="w-full rounded border border-zinc-300 px-3 py-2 text-sm"
-									bind:value={editForm.focusedRegion}
-								/>
-							</div>
-							<div>
-								<label for="editPlatform" class="mb-1 block text-xs font-medium text-zinc-500">Platform/Domain</label>
-								<input
-									id="editPlatform"
-									type="text"
-									class="w-full rounded border border-zinc-300 px-3 py-2 text-sm"
-									bind:value={editForm.platformDomain}
-								/>
-							</div>
-							<Button onclick={savePaper}>
-								<Save class="h-4 w-4" />
-								Save Changes
-							</Button>
-						</div>
-					{:else}
-						<div class="space-y-3">
-							<div>
-								<p class="text-xs font-medium text-zinc-500">Summary</p>
-								<p class="text-sm text-zinc-800">{paper.summary || 'Not yet extracted'}</p>
-							</div>
-							<div>
-								<p class="text-xs font-medium text-zinc-500">Methodology</p>
-								<p class="text-sm text-zinc-800">{paper.methodologySummary || 'Not yet extracted'}</p>
-							</div>
-							<div class="grid grid-cols-2 gap-4">
-								<div>
-									<p class="text-xs font-medium text-zinc-500">Target Population</p>
-									<p class="text-sm text-zinc-800">{paper.targetPopulation || 'Not specified'}</p>
-								</div>
-								<div>
-									<p class="text-xs font-medium text-zinc-500">Focused Region</p>
-									<p class="text-sm text-zinc-800">{paper.focusedRegion || 'Not specified'}</p>
-								</div>
-							</div>
-							<div>
-								<p class="text-xs font-medium text-zinc-500">Platform/Domain</p>
-								<p class="text-sm text-zinc-800">{paper.platformDomain || 'Not specified'}</p>
-							</div>
-						</div>
-					{/if}
-				</Card>
-			</div>
-
-			<!-- Sidebar -->
-			<div class="space-y-6">
-				<!-- Screening decision -->
-				<Card class="p-5">
-					<h2 class="mb-3 text-sm font-semibold text-zinc-900">Screening</h2>
-					<dl class="space-y-2 text-sm">
-						<div>
-							<dt class="text-xs text-zinc-500">Decision</dt>
-							<dd class="text-zinc-800">{SCREENING_DECISION_LABELS[screeningDecision(paper.isRelevant)]}</dd>
-						</div>
-						{#if paper.isRelevant !== null}
-							<div>
-								<dt class="text-xs text-zinc-500">Decided by</dt>
-								<dd class="text-zinc-800">{screeningSourceLabel(paper.relevanceSource)}</dd>
-							</div>
-						{/if}
-					</dl>
-					<div class="mt-3 flex gap-2">
-						<Button size="sm" variant="outline" disabled={savingDecision || paper.isRelevant === true} onclick={() => setDecision(true)}>
-							Include
-						</Button>
-						<Button size="sm" variant="outline" disabled={savingDecision || paper.isRelevant === false} onclick={() => setDecision(false)}>
-							Exclude
-						</Button>
-					</div>
-				</Card>
-
-				<!-- Keywords -->
-				{#if paper.keywords?.length}
-					<Card class="p-5">
-						<h2 class="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-900">
-							<Tag class="h-4 w-4" />
-							Keywords
-						</h2>
-						<div class="flex flex-wrap gap-1.5">
-							{#each paper.keywords as kw}
-								<Badge variant={kw.isBase ? 'default' : 'secondary'}>
-									{kw.term}
-								</Badge>
-							{/each}
-						</div>
-					</Card>
-				{/if}
-
-				<!-- Analysis Tags -->
-				{#if paper.analysisTags?.length}
-					<Card class="p-5">
-						<h2 class="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-900">
-							<Target class="h-4 w-4" />
-							Analysis Framework
-						</h2>
-						<div class="space-y-2">
-							{#each paper.analysisTags as tag}
-								<div>
-									<p class="text-xs font-medium uppercase tracking-wide text-zinc-400">{tag.dimension}</p>
-									<p class="text-sm text-zinc-800">{tag.value}</p>
-								</div>
-							{/each}
-						</div>
-					</Card>
-				{/if}
-
-				<!-- Paper Info -->
-				<Card class="p-5">
-					<h2 class="mb-3 text-sm font-semibold text-zinc-900">Paper Info</h2>
-					<dl class="space-y-2 text-sm">
-						{#if paper.journalName}
-							<div>
-								<dt class="text-xs text-zinc-500">Journal</dt>
-								<dd class="text-zinc-800">{paper.journalName}</dd>
-							</div>
-						{/if}
-						{#if paper.openalexId}
-							<div>
-								<dt class="text-xs text-zinc-500">OpenAlex ID</dt>
-								<dd>
-									<a href={paper.openalexId} target="_blank" rel="noopener" class="text-blue-600 hover:underline text-xs">{paper.openalexId}</a>
-								</dd>
-							</div>
-						{/if}
-						<div>
-							<dt class="text-xs text-zinc-500">Source</dt>
-							<dd class="text-zinc-800">{paper.sourceType?.replace('_', ' ') || 'Unknown'}</dd>
-						</div>
-					</dl>
-				</Card>
-			</div>
-		</div>
-	{/if}
+		<Button variant="danger" size="sm" onclick={remove}><Trash2 strokeWidth={1.75} /> Delete paper</Button>
+	</aside>
 </div>

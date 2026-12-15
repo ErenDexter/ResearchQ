@@ -1,15 +1,19 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
-import { papers, paperAuthors, authors, paperKeywords, keywords, analysisTags } from '$lib/server/db/schema';
+import {
+	papers,
+	paperAuthors,
+	authors,
+	paperKeywords,
+	keywords,
+	analysisTags
+} from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
+import { deletePaperFiles, loadPaperFiles } from '$lib/server/paper-library';
 
 export const GET: RequestHandler = async ({ params }) => {
-	const paper = await db
-		.select()
-		.from(papers)
-		.where(eq(papers.id, params.id))
-		.limit(1);
+	const paper = await db.select().from(papers).where(eq(papers.id, params.id)).limit(1);
 
 	if (!paper.length) {
 		return error(404, 'Paper not found');
@@ -38,8 +42,11 @@ export const GET: RequestHandler = async ({ params }) => {
 		.from(analysisTags)
 		.where(eq(analysisTags.paperId, params.id));
 
+	const { referencedWorks, ...details } = paper[0];
 	return json({
-		...paper[0],
+		...details,
+		referenceCount: referencedWorks ? (JSON.parse(referencedWorks) as string[]).length : null,
+		file: (await loadPaperFiles([params.id])).get(params.id) ?? null,
 		authors: authorList,
 		keywords: keywordList,
 		analysisTags: tags
@@ -75,6 +82,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		}
 		// Record that a person made (or cleared) this screening decision.
 		updates.relevanceSource = updates.isRelevant === null ? null : 'manual';
+		updates.relevanceConfidence = null;
 	}
 
 	await db.update(papers).set(updates).where(eq(papers.id, params.id));
@@ -84,6 +92,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 };
 
 export const DELETE: RequestHandler = async ({ params }) => {
+	await deletePaperFiles([params.id]);
 	await db.delete(papers).where(eq(papers.id, params.id));
 	return json({ success: true });
 };

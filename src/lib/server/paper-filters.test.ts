@@ -3,7 +3,7 @@ import { asc } from 'drizzle-orm';
 import { db } from './db';
 import { journals, keywords, paperJournals, paperKeywords, papers } from './db/schema';
 import { buildPaperWhere, parsePagination, parsePaperFilters } from './paper-filters';
-import { createProject, createSchema, insertPaper } from '../../test/db';
+import { createProject, insertPaper } from '../../test/db';
 
 let projectId: string;
 let otherProjectId: string;
@@ -19,7 +19,6 @@ async function titles(params: Record<string, string>): Promise<string[]> {
 }
 
 beforeAll(async () => {
-	await createSchema();
 	projectId = await createProject('Main');
 	otherProjectId = await createProject('Other');
 
@@ -77,6 +76,27 @@ describe('buildPaperWhere', () => {
 		expect(await titles({ yearMin: '2021', yearMax: '2022' })).toEqual(['100% coverage of audits']);
 		expect(await titles({ region: 'united' })).toEqual(['Auditing Hiring Algorithms']);
 		expect(await titles({ relevant: 'true' })).toEqual(['Auditing Hiring Algorithms']);
+	});
+
+	it('filters by access, and never guesses about papers OpenAlex said nothing about', async () => {
+		const project = await createProject('Access');
+		const access = async (value: string) => {
+			const where = buildPaperWhere(
+				parsePaperFilters(project, new URLSearchParams({ access: value }))
+			);
+			const rows = await db.select({ title: papers.title }).from(papers).where(where);
+			return rows.map((r) => r.title).sort();
+		};
+		await insertPaper(project, { title: 'cached', oaStatus: 'green', hasOpenalexPdf: true });
+		await insertPaper(project, { title: 'linked', oaStatus: 'gold', pdfUrl: 'https://x/1.pdf' });
+		await insertPaper(project, { title: 'web page', oaStatus: 'bronze', hasOpenalexPdf: false });
+		await insertPaper(project, { title: 'paywalled', oaStatus: 'closed', hasOpenalexPdf: false });
+		await insertPaper(project, { title: 'unknown' });
+
+		expect(await access('open')).toEqual(['cached', 'linked', 'web page']);
+		expect(await access('pdf')).toEqual(['cached', 'linked']);
+		expect(await access('closed')).toEqual(['paywalled']);
+		expect(await access('nonsense')).toHaveLength(5);
 	});
 
 	it('ignores malformed numbers', async () => {

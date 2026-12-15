@@ -1,182 +1,85 @@
 <script lang="ts">
-	import { getProjectId } from '$lib/current-project';
-	import Card from '$lib/components/ui/Card.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import { BookOpen, Search, Database } from 'lucide-svelte';
+	import { fmt, plural, sentence } from '$lib/format';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Empty from '$lib/components/ui/Empty.svelte';
+	import FilterInput from '$lib/components/ui/FilterInput.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Status from '$lib/components/ui/Status.svelte';
 
-	let journalList = $state<any[]>([]);
-	let loading = $state(true);
-	let filterPublisher = $state('');
+	let { data } = $props();
+	let search = $state('');
+	let publisher = $state('all');
+	let shown = $state(100);
 
-
-	async function loadJournals() {
-		loading = true;
-		const projectId = getProjectId();
-		const url = projectId ? `/api/journals?projectId=${projectId}` : '/api/journals';
-		const res = await fetch(url);
-		if (res.ok) {
-			journalList = await res.json();
-		}
-		loading = false;
-	}
-
-	$effect(() => {
-		loadJournals();
+	const publishers = $derived.by(() => {
+		const counts = new Map<string, number>();
+		for (const v of data.venues) if (v.publisher) counts.set(v.publisher, (counts.get(v.publisher) ?? 0) + 1);
+		return [...counts].sort((a, b) => b[1] - a[1]);
 	});
-
-	// Unique publishers for filter
-	let publishers = $derived(
-		[...new Set(journalList.map((j) => j.publisher).filter(Boolean))].sort()
+	const filtered = $derived(
+		data.venues.filter(
+			(v) => (publisher === 'all' || v.publisher === publisher) && v.name.toLowerCase().includes(search.trim().toLowerCase())
+		)
 	);
-
-	let filtered = $derived(
-		filterPublisher
-			? journalList.filter((j) => j.publisher === filterPublisher)
-			: journalList
-	);
-
-	// Group by relevance rank
-	let coreVenues = $derived(filtered.filter((j) => j.relevanceRank === 'core'));
-	let relevantVenues = $derived(filtered.filter((j) => j.relevanceRank === 'relevant'));
-	let otherVenues = $derived(
-		filtered.filter((j) => !j.relevanceRank || (j.relevanceRank !== 'core' && j.relevanceRank !== 'relevant'))
-	);
-
-	function getRankColor(rank: string | null) {
-		if (rank === 'core') return 'success';
-		if (rank === 'relevant') return 'warning';
-		return 'secondary';
-	}
+	const ranks: Record<string, { label: string; tone: 'pos' | 'accent' }> = {
+		core: { label: 'Core', tone: 'pos' },
+		relevant: { label: 'Relevant', tone: 'accent' }
+	};
 </script>
 
-<div class="space-y-6">
-	<div>
-		<h1 class="text-2xl font-bold text-zinc-900">Venues</h1>
-		<p class="mt-1 text-sm text-zinc-500">Journals, conferences, and proceedings discovered from your searches</p>
+<PageHeader title="Venues" description="Journals and conferences your papers came from. “Core” venues have many papers here, or a high share that you included." />
+
+<Section i={1}>
+	<div class="flex flex-wrap items-center gap-3 border-t border-line pt-4 pb-4">
+		<FilterInput class="w-full max-w-72" placeholder="Find a venue" bind:value={search} />
+		{#if publishers.length > 1}
+			<Select
+				ariaLabel="Publisher"
+				class="w-64"
+				bind:value={publisher}
+				options={[{ value: 'all', label: 'All publishers' }, ...publishers.map(([name, n]) => ({ value: name, label: name, hint: fmt(n) }))]}
+			/>
+		{/if}
+		<span class="text-[12.5px] text-fg-3">{plural(filtered.length, 'venue')}</span>
 	</div>
-
-	{#if loading}
-		<p class="py-12 text-center text-sm text-zinc-500">Loading...</p>
-	{:else if journalList.length === 0}
-		<Card class="py-12 text-center">
-			<BookOpen class="mx-auto mb-3 h-10 w-10 text-zinc-300" />
-			<p class="text-sm text-zinc-500">No venues discovered yet.</p>
-			<a href="/search" class="mt-2 inline-block text-sm font-medium text-zinc-900 hover:underline">Start a search</a>
-		</Card>
+	{#if filtered.length === 0}
+		<div class="border-t border-line">
+			{#if data.venues.length === 0}<Empty title="No venues yet" body="They are listed as soon as a search adds papers." />
+			{:else}<Empty glyph="search" title="No venue matches" />{/if}
+		</div>
 	{:else}
-		<!-- Publisher filter -->
-		{#if publishers.length > 0}
-			<div class="flex flex-wrap items-center gap-2">
-				<Database class="h-4 w-4 text-zinc-400" />
-				<span class="text-sm font-medium text-zinc-600">Filter by database:</span>
-				<button
-					class="rounded-full border px-3 py-1 text-xs font-medium transition-colors {filterPublisher === '' ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-600 hover:bg-zinc-100'}"
-					onclick={() => (filterPublisher = '')}
-				>
-					All ({journalList.length})
-				</button>
-				{#each publishers as pub}
-					{@const count = journalList.filter((j) => j.publisher === pub).length}
-					<button
-						class="rounded-full border px-3 py-1 text-xs font-medium transition-colors {filterPublisher === pub ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-600 hover:bg-zinc-100'}"
-						onclick={() => (filterPublisher = filterPublisher === pub ? '' : pub)}
-					>
-						{pub} ({count})
-					</button>
+		<table class="table">
+			<thead>
+				<tr>
+					<th>Venue</th>
+					<th class="hidden md:table-cell">Publisher</th>
+					<th class="hidden sm:table-cell">Standing</th>
+					<th class="text-right!">Papers</th>
+					<th class="hidden text-right! sm:table-cell">Included</th>
+					<th><span class="sr-only">Search</span></th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each filtered.slice(0, shown) as venue (venue.id)}
+					{@const rank = ranks[venue.relevanceRank ?? '']}
+					<tr>
+						<td>
+							<span class="text-[13.5px] font-medium text-fg">{venue.name}</span>
+							{#if venue.type && venue.type !== 'journal'}<span class="ml-1.5 text-[12px] text-fg-3">{sentence(venue.type)}</span>{/if}
+						</td>
+						<td class="hidden md:table-cell">{venue.publisher ?? '–'}</td>
+						<td class="hidden sm:table-cell">{#if rank}<Status {...rank} />{:else}<span class="text-fg-3">–</span>{/if}</td>
+						<td class="num text-right">{venue.paperCount}</td>
+						<td class="num hidden text-right sm:table-cell">{venue.relevantPaperCount ?? 0}</td>
+						<td class="py-1.5! text-right"><Button size="sm" variant="ghost" href="/search?type=journal&q={encodeURIComponent(venue.name)}">Search</Button></td>
+					</tr>
 				{/each}
-			</div>
-		{/if}
-
-		<!-- Core venues -->
-		{#if coreVenues.length > 0}
-			<div>
-				<h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-emerald-700">Core Venues ({coreVenues.length})</h2>
-				<div class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-					{#each coreVenues as journal}
-						{@render venueCard(journal)}
-					{/each}
-				</div>
-			</div>
-		{/if}
-
-		<!-- Relevant venues -->
-		{#if relevantVenues.length > 0}
-			<div>
-				<h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-amber-700">Relevant Venues ({relevantVenues.length})</h2>
-				<div class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-					{#each relevantVenues as journal}
-						{@render venueCard(journal)}
-					{/each}
-				</div>
-			</div>
-		{/if}
-
-		<!-- Other / unranked venues -->
-		{#if otherVenues.length > 0}
-			<div>
-				<h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-500">
-					{coreVenues.length > 0 || relevantVenues.length > 0 ? 'Other' : 'All'} Venues ({otherVenues.length})
-				</h2>
-				<div class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-					{#each otherVenues as journal}
-						{@render venueCard(journal)}
-					{/each}
-				</div>
-			</div>
+			</tbody>
+		</table>
+		{#if filtered.length > shown}
+			<div class="pt-4"><Button size="sm" variant="ghost" onclick={() => (shown += 200)}>Show more</Button></div>
 		{/if}
 	{/if}
-</div>
-
-{#snippet venueCard(journal: any)}
-	<Card class="p-4">
-		<div class="space-y-2">
-			<div class="flex items-start justify-between gap-2">
-				<h3 class="text-sm font-semibold text-zinc-900 line-clamp-2">{journal.name}</h3>
-				{#if journal.relevanceRank}
-					<Badge variant={getRankColor(journal.relevanceRank)} class="shrink-0">{journal.relevanceRank}</Badge>
-				{/if}
-			</div>
-
-			<div class="flex flex-wrap items-center gap-1.5">
-				{#if journal.publisher}
-					<Badge variant="outline" class="text-xs">
-						<Database class="mr-1 h-3 w-3" />
-						{journal.publisher}
-					</Badge>
-				{/if}
-				{#if journal.type && journal.type !== 'journal'}
-					<Badge variant="secondary" class="text-xs">{journal.type}</Badge>
-				{/if}
-				<Badge variant="secondary" class="text-xs">{journal.paperCount} papers</Badge>
-				{#if journal.issn}
-					<span class="text-xs text-zinc-400">ISSN: {journal.issn}</span>
-				{/if}
-			</div>
-
-			{#if journal.relevanceScore != null}
-				<div class="h-1.5 rounded-full bg-zinc-100">
-					<div
-						class="h-1.5 rounded-full bg-zinc-700 transition-all"
-						style="width: {Math.round(journal.relevanceScore * 100)}%"
-					></div>
-				</div>
-			{/if}
-
-			<div class="flex items-center gap-2">
-				{#if journal.openalexId}
-					<a
-						href={journal.openalexId}
-						target="_blank"
-						rel="noopener"
-						class="text-xs text-blue-600 hover:underline"
-					>
-						OpenAlex
-					</a>
-				{/if}
-				<a href="/search" class="text-xs text-zinc-500 hover:text-zinc-700">
-					<Search class="inline h-3 w-3" /> Search this venue
-				</a>
-			</div>
-		</div>
-	</Card>
-{/snippet}
+</Section>

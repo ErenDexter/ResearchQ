@@ -1,20 +1,24 @@
 <script lang="ts">
-	import { cn } from '$lib/utils';
-
 	interface Props {
 		value: number;
-		max?: number;
-		class?: string;
+		label: string;
+		tone?: 'accent' | 'pos' | 'warn' | 'neg';
 	}
-
-	let { value, max = 100, class: className }: Props = $props();
-
-	const percentage = $derived(Math.min((value / max) * 100, 100));
+	let { value, label, tone = 'accent' }: Props = $props();
+	const fills = { accent: 'bg-accent', pos: 'bg-pos', warn: 'bg-warn', neg: 'bg-neg' };
+	const percent = $derived(Math.min(100, Math.max(0, value)));
 </script>
 
-<div class={cn('relative h-3 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800', className)}>
+<div
+	role="progressbar"
+	aria-label={label}
+	aria-valuenow={Math.round(percent)}
+	aria-valuemin="0"
+	aria-valuemax="100"
+	class="h-1.5 overflow-hidden rounded-full bg-[color-mix(in_oklch,var(--fg)_7%,transparent)]"
+>
 	<div
-		class="h-full rounded-full bg-zinc-900 transition-all duration-500 ease-out dark:bg-zinc-50"
-		style="width: {percentage}%"
+		class="h-full rounded-full transition-[width] duration-700 ease-expo {fills[tone]}"
+		style="width: {percent}%"
 	></div>
 </div>

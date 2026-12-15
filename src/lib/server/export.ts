@@ -7,6 +7,7 @@ import { papers } from './db/schema';
 import { asc } from 'drizzle-orm';
 import { buildPaperWhere, type PaperFilters } from './paper-filters';
 import { loadPaperRelations } from './paper-relations';
+import { loadPaperFiles } from './paper-library';
 import { screeningDecision, screeningSourceLabel } from '$lib/screening';
 
 export interface EnrichedPaper {
@@ -26,6 +27,19 @@ export interface EnrichedPaper {
 	relevanceSource: string | null;
 	publisher: string | null;
 	venueType: string | null;
+	openalexId: string | null;
+	workType: string | null;
+	citedByCount: number | null;
+	relevanceConfidence: number | null;
+	oaStatus: string | null;
+	license: string | null;
+	pdfUrl: string | null;
+	hasOpenalexPdf: boolean | null;
+	/** File name of the saved PDF, as in the papers folder and the ZIP. */
+	pdfFile: string | null;
+	pdfSource: string | null;
+	pdfLicense: string | null;
+	linkCount: number | null;
 	authors: string[];
 	authorKeywords: string[];
 	tags: Record<string, string>;
@@ -38,10 +52,13 @@ async function getEnrichedPapers(filters: PaperFilters): Promise<EnrichedPaper[]
 		.where(buildPaperWhere(filters))
 		.orderBy(asc(papers.publicationYear), asc(papers.title));
 
-	const relations = await loadPaperRelations(paperList.map((p) => p.id));
+	const ids = paperList.map((p) => p.id);
+	const [relations, files] = await Promise.all([loadPaperRelations(ids), loadPaperFiles(ids)]);
 
 	return paperList.map((p) => {
 		const venue = relations.venues.get(p.id);
+		const file = files.get(p.id);
+		const saved = file?.status === 'downloaded' ? file : null;
 		return {
 			id: p.id,
 			title: p.title,
@@ -59,6 +76,18 @@ async function getEnrichedPapers(filters: PaperFilters): Promise<EnrichedPaper[]
 			relevanceSource: p.relevanceSource,
 			publisher: venue?.publisher ?? null,
 			venueType: venue?.type ?? null,
+			openalexId: p.openalexId,
+			workType: p.workType,
+			citedByCount: p.citedByCount,
+			relevanceConfidence: p.relevanceConfidence,
+			oaStatus: p.oaStatus,
+			license: p.license,
+			pdfUrl: p.pdfUrl,
+			hasOpenalexPdf: p.hasOpenalexPdf,
+			pdfFile: saved?.fileName ?? null,
+			pdfSource: saved?.source ?? null,
+			pdfLicense: saved?.license ?? null,
+			linkCount: p.linkCount,
 			authors: (relations.authors.get(p.id) ?? []).map((a) => a.name),
 			authorKeywords: relations.keywords.get(p.id) ?? [],
 			tags: relations.tags.get(p.id) ?? {}
@@ -83,12 +112,28 @@ export function escapeCSV(value: string | null | undefined): string {
 }
 
 export async function exportToCSV(filters: PaperFilters): Promise<string> {
-	const enriched = await getEnrichedPapers(filters);
+	return toCSV(await getEnrichedPapers(filters));
+}
 
+function toCSV(enriched: EnrichedPaper[]): string {
 	const headers = [
-		'Title', 'DOI', 'Year', 'Authors', 'Journal/Venue', 'Database/Publisher',
-		'Region', 'Platform/Domain', 'Summary', 'Methodology', 'Target Population',
-		'Keywords', 'Relevant', 'Screening Decision By', 'URL'
+		'Title',
+		'DOI',
+		'Year',
+		'Authors',
+		'Journal/Venue',
+		'Database/Publisher',
+		'Region',
+		'Platform/Domain',
+		'Summary',
+		'Methodology',
+		'Target Population',
+		'Keywords',
+		'Relevant',
+		'Screening Decision By',
+		'URL',
+		'PDF File',
+		'PDF Licence'
 	];
 
 	const rows = enriched.map((p) =>
@@ -105,9 +150,13 @@ export async function exportToCSV(filters: PaperFilters): Promise<string> {
 			escapeCSV(p.methodologySummary),
 			escapeCSV(p.targetPopulation),
 			escapeCSV(p.authorKeywords.join('; ')),
-			{ included: 'Yes', excluded: 'No', not_screened: 'Not screened' }[screeningDecision(p.isRelevant)],
+			{ included: 'Yes', excluded: 'No', not_screened: 'Not screened' }[
+				screeningDecision(p.isRelevant)
+			],
 			escapeCSV(p.isRelevant === null ? '' : screeningSourceLabel(p.relevanceSource)),
-			escapeCSV(p.paperUrl)
+			escapeCSV(p.paperUrl),
+			escapeCSV(p.pdfFile),
+			escapeCSV(p.pdfLicense)
 		].join(',')
 	);
 
@@ -149,7 +198,10 @@ function bibtexAuthor(name: string): string {
 }
 
 /** Maps an OpenAlex source type to a BibTeX entry type and the field that names the venue. */
-export function bibtexEntryType(venueType: string | null, hasVenueName: boolean): { type: string; venueField: string } {
+export function bibtexEntryType(
+	venueType: string | null,
+	hasVenueName: boolean
+): { type: string; venueField: string } {
 	switch (venueType) {
 		case 'conference':
 			return { type: 'inproceedings', venueField: 'booktitle' };
@@ -162,7 +214,9 @@ export function bibtexEntryType(venueType: string | null, hasVenueName: boolean)
 		case 'journal':
 			return { type: 'article', venueField: 'journal' };
 		default:
-			return hasVenueName ? { type: 'article', venueField: 'journal' } : { type: 'misc', venueField: 'howpublished' };
+			return hasVenueName
+				? { type: 'article', venueField: 'journal' }
+				: { type: 'misc', venueField: 'howpublished' };
 	}
 }
 
@@ -201,6 +255,16 @@ export async function exportToBibTeX(filters: PaperFilters): Promise<string> {
 // ─── JSON ───────────────────────────────────────────────────────────
 
 export async function exportToJSON(filters: PaperFilters): Promise<string> {
-	const enriched = await getEnrichedPapers(filters);
-	return JSON.stringify(enriched, null, 2);
+	return JSON.stringify(await getEnrichedPapers(filters), null, 2);
+}
+
+/** The papers whose PDF is saved, with lists of them in every format. */
+export async function exportSavedPapers(projectId: string) {
+	const papers = await getEnrichedPapers({ projectId, pdf: 'saved' });
+	return {
+		papers,
+		json: JSON.stringify(papers, null, 2),
+		csv: toCSV(papers),
+		bibtex: toBibTeX(papers)
+	};
 }

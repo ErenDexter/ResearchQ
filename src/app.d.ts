@@ -7,6 +7,10 @@ declare global {
 		interface PageData {
 			/** Project selected in the sidebar (set by the root layout load). */
 			currentProjectId?: string | null;
+			/** What this installation can do (set by the root layout load). */
+			capabilities?: import('$lib/settings').Capabilities;
+			/** What has been spent, and the cap (set by the root layout load). */
+			spending?: import('$lib/spending').SpendingSummary;
 		}
 		// interface PageState {}
 		// interface Platform {}

@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
-import { reviewMethodologies, methodologyPhases } from '$lib/server/db/schema';
-import { eq } from 'drizzle-orm';
+import { reviewMethodologies, methodologyPhases, projectReviews } from '$lib/server/db/schema';
+import { count, eq } from 'drizzle-orm';
 
 export const GET: RequestHandler = async ({ params }) => {
 	const [method] = await db
@@ -59,6 +59,14 @@ export const DELETE: RequestHandler = async ({ params }) => {
 
 	if (method?.isBuiltIn) {
 		return json({ error: 'Cannot delete built-in methodologies' }, { status: 403 });
+	}
+
+	const [{ inUse }] = await db
+		.select({ inUse: count() })
+		.from(projectReviews)
+		.where(eq(projectReviews.methodologyId, params.id));
+	if (inUse > 0) {
+		return json({ error: 'A review is using this method, so it can’t be deleted.' }, { status: 409 });
 	}
 
 	await db.delete(reviewMethodologies).where(eq(reviewMethodologies.id, params.id));

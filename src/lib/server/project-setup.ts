@@ -37,7 +37,11 @@ export async function generateProjectSetup(
 ): Promise<ProjectSetupResult> {
 	let result: z.infer<typeof setupSchema>;
 	try {
-		result = await generateStructured(setupSchema, buildProjectSetupPrompt(name, description));
+		result = await generateStructured(
+			'setup',
+			setupSchema,
+			buildProjectSetupPrompt(name, description)
+		);
 	} catch (err) {
 		if (err instanceof MalformedLlmOutputError) {
 			throw new Error('Failed to generate project setup. Please try again.');

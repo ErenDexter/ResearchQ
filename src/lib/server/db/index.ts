@@ -16,6 +16,7 @@ import postgres from 'postgres';
 import { drizzle as drizzleSqlite, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { drizzle as drizzlePg } from 'drizzle-orm/postgres-js';
 import * as schema from './schema';
+import { syncSqliteSchema } from './sync-schema';
 
 const dialect = env.DB_DIALECT ?? 'sqlite';
 
@@ -28,6 +29,10 @@ function createSqliteClient(dbPath: string) {
 	const sqlite = new Database(resolved);
 	sqlite.pragma('journal_mode = WAL');
 	sqlite.pragma('foreign_keys = ON');
+
+	// Creates the tables on a fresh install and adds new columns after an upgrade.
+	const changes = syncSqliteSchema(sqlite);
+	if (changes.length > 0) console.log(`[db] Updated the database schema (${changes.length} changes)`);
 
 	return drizzleSqlite(sqlite, { schema });
 }

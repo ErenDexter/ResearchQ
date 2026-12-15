@@ -10,6 +10,7 @@
 		"dev": "vite dev",
 		"build": "vite build",
 		"preview": "vite preview",
+		"start": "cross-env BODY_SIZE_LIMIT=200M node build",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
@@ -32,7 +33,10 @@
 		"@sveltejs/vite-plugin-svelte": "^6.2.4",
 		"@tailwindcss/vite": "^4.1.18",
 		"@types/better-sqlite3": "^7.6.13",
+		"@types/d3-scale": "^4.0.9",
+		"@types/d3-shape": "^3.2.0",
 		"@types/node": "^20",
+		"@types/yazl": "^3.3.1",
 		"bits-ui": "^2.17.2",
 		"clsx": "^2.1.1",
 		"cross-env": "^10.1.0",
@@ -52,11 +56,17 @@
 		"vitest": "^4.1.11"
 	},
 	"dependencies": {
+		"@ai-sdk/anthropic": "^3.0.148",
 		"@ai-sdk/google": "^3.0.64",
+		"@ai-sdk/openai": "^3.0.149",
 		"ai": "^6.0.154",
 		"better-sqlite3": "^12.9.0",
+		"d3-scale": "^4.0.3",
+		"d3-shape": "^3.2.1",
 		"docx": "^9.6.1",
 		"postgres": "^3.4.7",
+		"svelte-sonner": "^1.2.3",
+		"yazl": "^3.3.1",
 		"zod": "^4.3.6"
 	}
 }

@@ -90,6 +90,15 @@ export const papers = sqliteTable('papers', {
 	searchJobId: text('search_job_id'),
 	journalName: text('journal_name'),
 	citedByCount: integer('cited_by_count'),
+	workType: text('work_type'), // OpenAlex type: 'article', 'review', 'preprint', ...
+	relevanceConfidence: real('relevance_confidence'), // the model's own 0–1 confidence in its screening decision
+	oaStatus: text('oa_status'), // 'gold' | 'green' | 'hybrid' | 'bronze' | 'diamond' | 'closed'
+	license: text('license'), // licence of the best open-access copy, e.g. 'cc-by'
+	pdfUrl: text('pdf_url'), // direct PDF link of the best open-access copy
+	hasOpenalexPdf: integer('has_openalex_pdf', { mode: 'boolean' }), // OpenAlex holds a copy of the PDF
+	referencedWorks: text('referenced_works'), // JSON array of OpenAlex ids this paper cites
+	needsDimensions: integer('needs_dimensions', { mode: 'boolean' }).notNull().default(false), // details are saved, sorting by dimension is still to do
+	linkCount: integer('link_count'), // papers found through reference lists: how many project papers they are linked to
 	createdAt: text('created_at')
 		.notNull()
 		.default(sql`(CURRENT_TIMESTAMP)`)
@@ -192,6 +201,18 @@ export const searchJobs = sqliteTable('search_jobs', {
 	dateFrom: text('date_from'),
 	dateTo: text('date_to'),
 	skipRelevanceFilter: integer('skip_relevance_filter', { mode: 'boolean' }).notNull().default(false),
+	openAccessOnly: integer('open_access_only', { mode: 'boolean' }).notNull().default(false), // topic searches
+	titleAbstractOnly: integer('title_abstract_only', { mode: 'boolean' }).notNull().default(false), // topic searches: ignore full-text matches
+	screeningMode: text('screening_mode'), // 'ai' | 'none' (leave for a person) | 'include_all'; null on jobs from older versions
+	stopReason: text('stop_reason'), // 'cap' when the spending cap stopped it; null when a person did
+	spentMicros: integer('spent_micros').notNull().default(0), // what it has cost so far, in millionths of a dollar
+	notice: text('notice'), // something the user should know about a job that did finish
+	followRounds: integer('follow_rounds').notNull().default(0), // further rounds of reference following after this job
+	followDirection: text('follow_direction').notNull().default('references'), // 'references' | 'cited_by' | 'both'
+	followPerRound: integer('follow_per_round'), // most papers to add per round
+	followMinLinks: integer('follow_min_links'), // a candidate must be linked to at least this many project papers
+	round: integer('round').notNull().default(0), // 0 = started by a person, n = nth reference-following round
+	parentJobId: text('parent_job_id'),
 	completedPhases: text('completed_phases'),
 	statusMessage: text('status_message'),
 	createdAt: text('created_at')
@@ -214,7 +235,7 @@ export const searchCursors = sqliteTable('search_cursors', {
 	nextCursor: text('next_cursor'),
 	totalFetched: integer('total_fetched').notNull().default(0),
 	lastJobId: text('last_job_id')
-		.references(() => searchJobs.id),
+		.references(() => searchJobs.id, { onDelete: 'set null' }),
 	createdAt: text('created_at')
 		.notNull()
 		.default(sql`(CURRENT_TIMESTAMP)`),
@@ -241,7 +262,7 @@ export const jobWorksCache = sqliteTable('job_works_cache', {
 		.default(sql`(CURRENT_TIMESTAMP)`)
 });
 
-// ─── Search Plans ──────────────────────────────────────────────────
+// ─── Search Plans: the searches a review needs, run in order ───────
 export const searchPlans = sqliteTable('search_plans', {
 	id: text('id')
 		.primaryKey()
@@ -250,12 +271,18 @@ export const searchPlans = sqliteTable('search_plans', {
 		.notNull()
 		.references(() => projects.id, { onDelete: 'cascade' }),
 	name: text('name').notNull(),
-	status: text('status').notNull().default('planning'),
+	status: text('status').notNull().default('planning'), // 'planning' | 'running' | 'paused' | 'waiting' | 'done'
+	settings: text('settings'), // JSON PlanSettings: limits, screening and reference following for every search
+	message: text('message'), // why it is paused or waiting
+	followJobId: text('follow_job_id'), // first round of the reference following that ends the plan
 	createdAt: text('created_at')
 		.notNull()
 		.default(sql`(CURRENT_TIMESTAMP)`),
 	completedAt: text('completed_at')
-});
+}, (table) => [
+	// One plan per project.
+	uniqueIndex('search_plans_project_unique').on(table.projectId)
+]);
 
 // ─── Search Steps ──────────────────────────────────────────────────
 export const searchSteps = sqliteTable('search_steps', {
@@ -266,8 +293,13 @@ export const searchSteps = sqliteTable('search_steps', {
 		.notNull()
 		.references(() => searchPlans.id, { onDelete: 'cascade' }),
 	jobId: text('job_id')
-		.references(() => searchJobs.id),
-	strategy: text('strategy').notNull(),
+		.references(() => searchJobs.id, { onDelete: 'set null' }),
+	strategy: text('strategy').notNull(), // search type: 'topic'
+	label: text('label'), // short name, e.g. "A1 superstructure"
+	query: text('query').notNull().default(''),
+	maxResults: integer('max_results'),
+	dateFrom: text('date_from'),
+	dateTo: text('date_to'),
 	status: text('status').notNull().default('proposed'),
 	reason: text('reason'),
 	position: integer('position').notNull().default(0),
@@ -375,4 +407,78 @@ export const reviewOutputs = sqliteTable('review_outputs', {
 	generatedAt: text('generated_at')
 		.notNull()
 		.default(sql`(CURRENT_TIMESTAMP)`)
+});
+
+// ─── Paper files (downloaded full text) ─────────────────────────────
+// One row per paper whose PDF was requested. The file itself is on disk.
+export const paperFiles = sqliteTable('paper_files', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => crypto.randomUUID()),
+	paperId: text('paper_id')
+		.notNull()
+		.references(() => papers.id, { onDelete: 'cascade' }),
+	projectId: text('project_id')
+		.notNull()
+		.references(() => projects.id, { onDelete: 'cascade' }),
+	status: text('status').notNull().default('queued'), // 'queued' | 'downloading' | 'downloaded' | 'failed'
+	priority: integer('priority').notNull().default(0), // single requests go ahead of batches
+	source: text('source'), // 'openalex' | 'open_access' | 'unpaywall' | 'upload'
+	sourceUrl: text('source_url'),
+	fileName: text('file_name'), // relative to the project's folder
+	sizeBytes: integer('size_bytes'),
+	sha256: text('sha256'),
+	license: text('license'),
+	errorCode: text('error_code'),
+	error: text('error'),
+	attempts: integer('attempts').notNull().default(0),
+	requestedAt: text('requested_at')
+		.notNull()
+		.default(sql`(CURRENT_TIMESTAMP)`),
+	downloadedAt: text('downloaded_at')
+}, (table) => [
+	uniqueIndex('paper_files_paper_unique').on(table.paperId),
+	index('paper_files_project_status_idx').on(table.projectId, table.status)
+]);
+
+// ─── App settings ───────────────────────────────────────────────────
+// Installation-wide settings from the Settings page, including API keys.
+export const appSettings = sqliteTable('app_settings', {
+	key: text('key').primaryKey(),
+	value: text('value').notNull(),
+	updatedAt: text('updated_at')
+		.notNull()
+		.default(sql`(CURRENT_TIMESTAMP)`)
+});
+
+// ─── Spending ───────────────────────────────────────────────────────
+// One row per call that costs something. No foreign keys: what was spent stays on
+// record after its project or search is deleted. Amounts are millionths of a dollar.
+export const apiUsage = sqliteTable('api_usage', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => crypto.randomUUID()),
+	createdAt: text('created_at').notNull(), // ISO 8601, UTC
+	service: text('service').notNull(), // 'anthropic' | 'google' | 'openai' | 'gateway' | 'openalex'
+	model: text('model'),
+	purpose: text('purpose').notNull(), // see $lib/spending
+	projectId: text('project_id'),
+	jobId: text('job_id'),
+	inputTokens: integer('input_tokens').notNull().default(0),
+	outputTokens: integer('output_tokens').notNull().default(0),
+	costMicros: integer('cost_micros').notNull(), // while held: the most the call can cost
+	freeMicros: integer('free_micros').notNull().default(0), // covered by a free allowance
+	status: text('status').notNull(), // 'held' (call in progress) | 'done'
+	estimated: integer('estimated', { mode: 'boolean' }).notNull().default(false), // cut off, so counted at the most it can have cost
+	priced: integer('priced', { mode: 'boolean' }).notNull().default(true) // false: the model's price wasn't known
+}, (table) => [
+	index('api_usage_created_idx').on(table.createdAt),
+	index('api_usage_job_idx').on(table.jobId)
+]);
+
+// Published model prices, refreshed daily (see server/prices.ts).
+export const modelPrices = sqliteTable('model_prices', {
+	model: text('model').primaryKey(), // 'anthropic/claude-haiku-5-5'
+	price: text('price').notNull(), // JSON, see ModelPrice in $lib/spending
+	fetchedAt: text('fetched_at').notNull()
 });

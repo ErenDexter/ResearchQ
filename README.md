@@ -6,11 +6,13 @@
 [![Status](https://img.shields.io/badge/status-alpha-orange.svg)](#project-status)
 [![DOI](docs/assets/zenodo-doi.svg)](https://doi.org/10.5281/zenodo.19675611)
 
-ResearchQ turns months of manual paper screening into days of structured, reproducible, AI-assisted research. It combines the [OpenAlex](https://openalex.org/) academic graph (250M+ papers) with Google Gemini to automate the tedious parts of a systematic literature review — discovery, screening, metadata extraction, and synthesis — while keeping the researcher in full control of every decision.
+ResearchQ turns months of manual paper screening into days of structured, reproducible, AI-assisted research. It combines the [OpenAlex](https://openalex.org/) academic graph (250M+ papers) with the AI model of your choice to automate the tedious parts of a systematic literature review — discovery, screening, metadata extraction, and synthesis — while keeping the researcher in full control of every decision.
 
 Every search is logged. Every inclusion decision is recorded. Every AI extraction is traceable. The tool is built around 18 peer-reviewed review methodologies (PRISMA, Cochrane, Kitchenham, JBI, GRADE, and others) and exports everything in the formats journals actually require: BibTeX, CSV, DOCX, Markdown, JSON.
 
-It runs entirely on your own machine (SQLite + Node.js) or, if you prefer, on your own Postgres. No SaaS, no vendor lock-in, your data never leaves your disk.
+**AI is optional.** Searching, screening by keyboard, downloading PDFs, comparing papers and exporting all work without any key. Add one for Claude, Gemini or OpenAI when you want help.
+
+It runs entirely on your own machine (SQLite + Node.js) or, if you prefer, on your own Postgres. No SaaS, no vendor lock-in. Your review stays on your disk; only with AI on are your project description and the papers' titles and abstracts sent to the provider you choose.
 
 > See [FEATURE-DESCRIPTION.md](FEATURE-DESCRIPTION.md) for the full feature pitch.
 
@@ -36,7 +38,7 @@ It runs entirely on your own machine (SQLite + Node.js) or, if you prefer, on yo
 
 ## Project status
 
-ResearchQ is **alpha**. The core workflow (project setup → search → screening → extraction → review output) is feature-complete, but the tool has not yet undergone peer review and the API surface may change between minor versions until `1.0.0`. A JOSS submission is in preparation.
+ResearchQ is **alpha**. The core workflow (project setup → search plan → screening → extraction → review output) is feature-complete, but the tool has not yet undergone peer review and the API surface may change between minor versions until `1.0.0`. A JOSS submission is in preparation.
 
 ---
 
@@ -44,56 +46,81 @@ ResearchQ is **alpha**. The core workflow (project setup → search → screenin
 
 ### Dashboard
 
-![Dashboard](docs/assets/dashboard.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-dark.png">
+  <img alt="Dashboard" src="docs/assets/dashboard.png">
+</picture>
 
-The project dashboard — at-a-glance stats for papers, relevant items, search jobs, and recent activity across the active project. The sidebar project selector lets you jump between isolated research projects; each has its own papers, keywords, and analysis framework.
+The state of your review at a glance: papers found, included, still to screen, PDFs saved, and what to do next. Every page has a light and a dark theme, and works on a phone.
+
+### A search plan you can repeat
+
+![Search plan](docs/assets/search-plan.png)
+
+Write down every search your review needs, or let AI suggest them from your criteria. Each suggestion is counted on OpenAlex first, and ones that find too little or too much are revised. The plan runs the searches one after another, then follows the reference lists of the papers you included. If you pause it, a search fails or the spending cap is reached, it pauses and keeps everything; *Continue* picks up where it stopped. Export it as a protocol file, with when each search ran and what it found, to report your method, share it, or start a new project from it.
 
 ### Powerful, multi-strategy article search
 
 ![Search strategies](docs/assets/powerful-article-search.png)
 
-Six search strategies over the [OpenAlex](https://openalex.org/) graph — topic, journal, author, publisher-scoped database search, and forward/backward citation chains. Every run shows a live progress feed (fetching → storing → AI screening → metadata extraction), and database searches are cursor-resumable so long runs survive interruptions.
+Search [OpenAlex](https://openalex.org/) by topic, journal, author or publisher, from a single paper's references or citations, or through the reference lists your papers have in common. Limit any search to open-access papers, so everything it finds can be read for free. Searches run in the background, can be stopped and continued, and survive restarts.
+
+### Screening by keyboard, or with AI
+
+![Screening papers](docs/assets/screening.png)
+
+Read the abstract, press a key, and the next paper comes up. Or let Claude, Gemini or OpenAI decide by your criteria, then check the decisions it was least sure about. Filter the list by open access, by whether a free PDF is known, or by decision, and export exactly what you see.
+
+### PDF corpus
+
+![PDF corpus](docs/assets/corpus.png)
+
+Download the open-access PDFs of your included papers in bulk, or one at a time from any list. Papers behind a paywall are left out and counted. When a PDF can't be fetched, ResearchQ says why, and you can add your own copy. Save everything as one ZIP, with lists that match each file to its paper.
 
 ### Cross-reference matrix
 
 ![Cross-reference matrix](docs/assets/cross-ref.png)
 
-The heart of any systematic review: every relevant paper side-by-side with title, year, authors, venue, methodology, region, platform, and population. Sort any column, filter by year range or full text, and export the whole table as CSV, BibTeX, or JSON.
+Your papers side by side, one row each: method, what was studied, region, field, and your project's own dimensions. AI can fill these in from the abstracts, or you write them yourself. Sort, filter, and export as CSV, BibTeX or JSON.
 
 ### Research intelligence
 
 ![Research intelligence](docs/assets/research-intelligence.png)
 
-Beyond simple aggregation — prolific authors with their keyword specialties, co-authorship networks, year-over-year keyword trends, AI-generated gap analysis identifying under-researched areas, and duplicate detection for papers collected from different searches.
+How keywords rise and fall over the years, who publishes most and on what, who writes together, and which papers may be duplicates. With AI on, it also points out gaps in your coverage and what to search for next.
 
 ### Guided literature review execution
 
 ![Literature review phase stepper](docs/assets/literature-review.png)
 
-Apply any of the 18 built-in methodologies (PRISMA shown here — or Cochrane, Kitchenham, Arksey & O'Malley, JBI, GRADE, ENTREQ, and more). Each phase has a visible status, a note field, and one-click generation of the expected outputs: PRISMA flow diagrams, data extraction matrices, GRADE evidence tables, narrative syntheses, and 16 other deliverables — all traceable back to your paper data.
+Apply any of the 18 built-in methodologies (PRISMA shown here — or Cochrane, Kitchenham, Arksey & O'Malley, JBI, GRADE, ENTREQ, and more). Each phase has a status, notes, and the outputs it calls for: PRISMA flow diagrams, data extraction matrices, GRADE evidence tables, narrative syntheses and 14 others. The ones that only count or list your own data are made without AI.
+
+### Everything in Settings
+
+![Settings](docs/assets/settings.png)
+
+API keys, the AI provider and model, and the defaults for new searches are set in the app, not in a config file. Each key is tested when you save it, and only its last four characters are shown after that.
+
+### What it costs, and a limit you can trust
+
+![Spending](docs/assets/spending.png)
+
+Every AI call is recorded in US dollars, by purpose, project and model, and each search shows what it cost. Set a cap for a day, a month or in total: ResearchQ checks before each call that the most it could cost still fits, and stops if it doesn't. Everything found so far is saved, and the search continues from there when you raise the cap.
 
 ---
 
 ## Quick start
 
 ```bash
-# 1. Clone and install
 git clone https://github.com/ErenDexter/ResearchQ.git
 cd ResearchQ
 pnpm install
-
-# 2. Configure (at minimum: set an LLM API key)
-cp .env.example .env
-# then edit .env — see Configuration below
-
-# 3. Create the local SQLite database
-pnpm db:push
-
-# 4. Run the dev server
 pnpm dev
 ```
 
-Open http://localhost:5173 — you'll be redirected straight to the "Create your first project" form. Describe your research domain in plain language, and the AI will generate keywords, analysis dimensions, and relevance criteria in about 30 seconds.
+Open http://localhost:5173 and describe your first review. There is nothing to configure: the database is created on first start, and searching works without any key.
+
+Two keys are worth adding later, on the **Settings** page: a free [OpenAlex key](https://openalex.org/settings/api), which raises the daily allowance and unlocks PDF downloads, and a key for an AI provider if you want AI screening.
 
 See [docs/quickstart.md](docs/quickstart.md) for a step-by-step walkthrough from install to first exported cross-reference matrix.
 
@@ -111,7 +138,7 @@ Click the launch button above to create a new Diploi deployment.
 
 2. **Add environment variables**
 
-In Diploi, open your deployment page and go to **Options > SvelteKit > Environment**. Add any required environment variables that are missing.
+In Diploi, open your deployment page and go to **Options > SvelteKit > Environment**. Add any environment variables you need.
 
 > **Set `AUTH_USERNAME` and `AUTH_PASSWORD`.** A Diploi deployment is reachable by anyone with its URL, and ResearchQ has no user accounts. With both variables set, the whole app asks for a login; without them, anyone can read your data, delete projects and spend your LLM quota.
 
@@ -145,9 +172,7 @@ For more information, please visit [diploi.com](https://diploi.com/)
   - macOS: Xcode command-line tools (`xcode-select --install`)
   - Linux: `build-essential` and `python3`
   - Windows: [windows-build-tools](https://github.com/felixrieseberg/windows-build-tools) or Visual Studio Build Tools
-- An **LLM API key** — one of:
-  - [Vercel AI Gateway](https://vercel.com/ai-gateway) (default, has a free tier)
-  - [Google AI Studio](https://aistudio.google.com/apikey) (direct Gemini access)
+- Optional: a key for an AI provider (Claude, Gemini, OpenAI or Vercel AI Gateway)
 
 Detailed install guide and troubleshooting: [docs/installation.md](docs/installation.md).
 
@@ -157,24 +182,23 @@ SQLite is the default and works out of the box for local use. If you want to dep
 
 ### Upgrading
 
-After pulling a new version, run `pnpm install` and then `pnpm db:push` (or `pnpm db:push:pg`) again — schema changes are applied in place and existing data is kept.
+After pulling a new version, run `pnpm install`. SQLite databases are updated on the next start, and existing data is kept. On Postgres, also run `pnpm db:push:pg`.
 
 ---
 
 ## Configuration
 
-All configuration lives in `.env`. The authoritative reference is [.env.example](.env.example) — copy it to `.env` and fill in the blanks. Summary:
+API keys, the AI provider and model, reference following and download sources are set on the **Settings** page. Environment variables cover the rest:
 
-| Variable | Purpose | Default | Required |
-|---|---|---|---|
-| `DB_DIALECT` | `sqlite` (local) or `postgres` (cloud) | `sqlite` | No |
-| `DATABASE_URL` | SQLite file path **or** Postgres connection string | `./data/researchq.db` | No |
-| `LLM_PROVIDER` | `gateway` (Vercel AI Gateway) or `google` (Google AI Studio direct) | `gateway` | No |
-| `LLM` | Gemini model ID (e.g. `google/gemini-3.1-flash-lite` or `gemini-3.8-flash`) | `google/gemini-3.1-flash-lite` | No |
-| `AI_GATEWAY_KEY` | Vercel AI Gateway key | — | Yes (gateway mode) |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | Google AI Studio key | — | Yes (google mode) |
-| `OPENALEX_EMAIL` | Your email — gets you into OpenAlex's faster "polite" pool | — | Recommended |
-| `AUTH_USERNAME` / `AUTH_PASSWORD` | Require a login (HTTP Basic auth) for the whole app | — | Yes, if internet-facing |
+| Variable | Purpose | Default |
+|---|---|---|
+| `DB_DIALECT` | `sqlite` or `postgres` | `sqlite` |
+| `DATABASE_URL` | SQLite file path, or Postgres connection string | `./data/researchq.db` |
+| `PAPERS_DIR` | Folder for downloaded PDFs | `./data/papers` |
+| `PRICE_LIST` | `off` to never fetch current model prices | on |
+| `AUTH_USERNAME` / `AUTH_PASSWORD` | Login for the whole app. Set both if others can reach it. | none |
+
+Keys in an existing `.env` keep working until you save one in Settings. Details: [docs/configuration.md](docs/configuration.md).
 
 ---
 
@@ -182,14 +206,22 @@ All configuration lives in `.env`. The authoritative reference is [.env.example]
 
 | Capability | What it does |
 |---|---|
-| **Guided project setup** | Describe your domain in plain language; the AI generates 15–25 keywords, 5–10 analysis dimensions, and explicit relevance criteria. |
-| **Six search strategies** | Journal, author, topic, database (publisher-scoped), forward citations, backward citations — all over OpenAlex, all logged. |
-| **AI relevance screening** | Gemini classifies every paper against your project's relevance criteria with confidence scores. Manual override always available. |
-| **Metadata extraction** | Summary, methodology, population, region, platform, keywords extracted from each relevant paper's title + abstract. |
+| **Guided project setup** | Describe your review in plain language. AI can suggest keywords, criteria and dimensions, or you write them yourself. |
+| **Many ways to search** | Topic, journal, author, publisher, one paper's references or citations. All over OpenAlex, all logged. |
+| **Open access only** | Limit any kind of search to papers that are free to read, or make that the default. Filter your papers by open access, by whether a free PDF is known, or by paywall. |
+| **Search plans** | Every search a review needs, run in order and then followed through the reference lists. AI can suggest searches, checked on OpenAlex before you add them. Import and export them as protocol files, with what each search found. |
+| **Recursive search** | Optionally follow reference lists for several rounds. Papers that more of yours point to are added first. |
+| **Screening, with or without AI** | Screen by keyboard, or let Claude, Gemini or OpenAI decide by your criteria. Every decision records who made it and can be changed. |
+| **PDF corpus** | Download open-access PDFs one at a time, by selection or all at once, from OpenAlex, open-access links and Unpaywall. Add your own, and save everything as a ZIP with matching paper lists. |
+| **Metadata extraction** | With AI on: summary, method, population, region, field, keywords and your own dimensions, read from each included paper's title and abstract. |
 | **Cross-reference matrix** | Sortable, filterable, exportable comparison table across all papers. |
 | **18 review methodologies** | PRISMA, PRISMA-ScR, Cochrane, Kitchenham, Arksey & O'Malley, JBI, PICO/PICOS/PICOT, SPIDER, ENTREQ, Meta-ethnography, GRADE, CASP, Newcastle-Ottawa, SANRA, Whittemore & Knafl, PROSPERO, SLURP, Mapping Studies, plus custom. |
-| **20 review outputs** | PRISMA flow diagrams, data-extraction matrices, GRADE evidence tables, narrative syntheses, coding frameworks, and more — each generated automatically from your paper data. |
+| **18 review outputs** | PRISMA flow diagrams, data-extraction matrices, GRADE evidence tables, narrative syntheses, coding frameworks, and more. Seven are made from your data alone; AI drafts the others. |
 | **Research intelligence** | Prolific authors, co-authorship networks, keyword trends, AI-driven gap analysis, duplicate detection. |
+| **Work that isn't lost** | Searches and downloads continue after a restart. If AI fails halfway, the papers are kept and you can finish without it. |
+| **Spending in US dollars, with a cap** | See what AI and OpenAlex cost as it happens, and set the most you want to spend. Work stops before the cap is passed, keeps its results, and can continue later. |
+| **Settings in the app** | Keys, models, search defaults and download sources, with no file to edit. |
+| **Quick to get around** | `Ctrl K` (`⌘ K` on a Mac) jumps to any page or project, and finds papers by title. Light and dark themes, and phone layouts. |
 | **Export** | BibTeX, CSV, JSON, Markdown, DOCX. |
 
 Full feature tour: [FEATURE-DESCRIPTION.md](FEATURE-DESCRIPTION.md).
@@ -210,16 +242,26 @@ src/
 │   │   │   ├── schema.ts        # Runtime shim (picks via DB_DIALECT)
 │   │   │   ├── index.ts         # Drizzle client (dual-driver)
 │   │   │   └── seed-methodologies.ts
-│   │   ├── llm.ts               # Provider-agnostic Gemini factory
-│   │   ├── gemini.ts            # Relevance, extraction, classification
+│   │   ├── settings.ts          # Settings page values, with .env as fallback
+│   │   ├── llm.ts               # The one place that calls an AI provider
+│   │   ├── gemini.ts            # Relevance, extraction, classification (any provider)
+│   │   ├── spending.ts          # What every call costs, and the cap
+│   │   ├── prices.ts            # What each AI model costs
 │   │   ├── openalex.ts          # OpenAlex API adapter
 │   │   ├── project-setup.ts     # AI project wizard
-│   │   ├── literature-review.ts # 20 review-output generators
+│   │   ├── literature-review.ts # Review-output generators
 │   │   ├── research-intelligence.ts # Gap analysis, networks, trends
 │   │   ├── project-context.ts   # Per-project prompt context
 │   │   ├── prompts.ts           # All AI prompts (single source)
 │   │   ├── jobs.ts              # Resumable search pipeline
+│   │   ├── search-plan.ts       # Plans: searches run in order, then reference following
+│   │   ├── plan-suggestions.ts  # AI-suggested searches, counted on OpenAlex
+│   │   ├── protocol.ts          # Protocol files: import and export
+│   │   ├── follow-references.ts # Recursive search through reference lists
 │   │   ├── job-queue.ts         # Sequential job queue + restart recovery
+│   │   ├── download-queue.ts    # Background PDF downloads
+│   │   ├── fetch-pdf.ts         # Safe download of one PDF
+│   │   ├── paper-library.ts     # PDFs on disk
 │   │   ├── export.ts            # BibTeX / CSV / JSON
 │   │   └── docx-export.ts       # DOCX rendering
 │   ├── review-output.ts         # Shared rendering of review outputs (UI + exports)
@@ -288,7 +330,9 @@ A companion paper is in preparation for the [Journal of Open Source Software](ht
 ResearchQ is built on the shoulders of:
 
 - [**OpenAlex**](https://openalex.org/) — the open academic graph that makes multi-source discovery possible.
-- [**Google Gemini**](https://ai.google.dev/) — the LLM behind relevance screening, extraction, and synthesis.
+- [**Claude**](https://platform.claude.com/), [**Google Gemini**](https://ai.google.dev/) and [**OpenAI**](https://platform.openai.com/) — the language models you can choose from for screening, extraction and drafting.
+- [**Unpaywall**](https://unpaywall.org/) — a second source of open-access copies.
+- [**Inter**](https://rsms.me/inter/) — the typeface, under the [SIL Open Font License](static/fonts/Inter-LICENSE.txt).
 - [**Vercel AI Gateway**](https://vercel.com/ai-gateway) — lowers the barrier to getting a working LLM key.
 - [**SvelteKit**](https://kit.svelte.dev/), [**Drizzle ORM**](https://orm.drizzle.team/), [**better-sqlite3**](https://github.com/WiseLibs/better-sqlite3), [**bits-ui**](https://bits-ui.com/), [**Lucide**](https://lucide.dev/).
 

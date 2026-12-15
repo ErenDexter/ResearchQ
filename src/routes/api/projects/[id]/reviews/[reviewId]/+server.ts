@@ -14,12 +14,7 @@ export const GET: RequestHandler = async ({ params }) => {
 	const [review] = await db
 		.select()
 		.from(projectReviews)
-		.where(
-			and(
-				eq(projectReviews.id, params.reviewId),
-				eq(projectReviews.projectId, params.id)
-			)
-		)
+		.where(and(eq(projectReviews.id, params.reviewId), eq(projectReviews.projectId, params.id)))
 		.limit(1);
 
 	if (!review) return json({ error: 'Review not found' }, { status: 404 });
@@ -77,7 +72,10 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 
 	if (body.status !== undefined) {
 		if (!['setup', 'in_progress', 'completed'].includes(body.status)) {
-			return json({ error: 'status must be one of: setup, in_progress, completed' }, { status: 400 });
+			return json(
+				{ error: 'status must be one of: setup, in_progress, completed' },
+				{ status: 400 }
+			);
 		}
 		updates.status = body.status;
 		if (body.status === 'in_progress' && !body.startedAt) {
@@ -94,12 +92,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	await db
 		.update(projectReviews)
 		.set(updates)
-		.where(
-			and(
-				eq(projectReviews.id, params.reviewId),
-				eq(projectReviews.projectId, params.id)
-			)
-		);
+		.where(and(eq(projectReviews.id, params.reviewId), eq(projectReviews.projectId, params.id)));
 
 	return json({ success: true });
 };
@@ -107,12 +100,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 export const DELETE: RequestHandler = async ({ params }) => {
 	await db
 		.delete(projectReviews)
-		.where(
-			and(
-				eq(projectReviews.id, params.reviewId),
-				eq(projectReviews.projectId, params.id)
-			)
-		);
+		.where(and(eq(projectReviews.id, params.reviewId), eq(projectReviews.projectId, params.id)));
 
 	return json({ success: true });
 };

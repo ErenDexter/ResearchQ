@@ -1,43 +1,63 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
+	import LoaderCircle from 'lucide-svelte/icons/loader-circle';
 	import { cn } from '$lib/utils';
-	import type { HTMLButtonAttributes } from 'svelte/elements';
 
-	type Variant = 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'link';
-	type Size = 'default' | 'sm' | 'lg' | 'icon';
-
-	interface Props extends HTMLButtonAttributes {
-		variant?: Variant;
-		size?: Size;
+	type Props = {
+		variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-solid';
+		size?: 'sm' | 'md' | 'icon' | 'icon-sm';
+		/** Renders a link with the same look. */
+		href?: string;
+		loading?: boolean;
 		class?: string;
-	}
+		children?: Snippet;
+	} & Omit<HTMLButtonAttributes, 'class' | 'children'> &
+		Pick<HTMLAnchorAttributes, 'target' | 'rel' | 'download'>;
 
-	let { variant = 'default', size = 'default', class: className, children, ...restProps }: Props = $props();
+	let {
+		variant = 'secondary',
+		size = 'md',
+		href,
+		loading = false,
+		disabled,
+		class: className,
+		children,
+		...rest
+	}: Props = $props();
 
-	const variantClasses: Record<Variant, string> = {
-		default: 'bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200',
-		destructive: 'bg-red-600 text-white hover:bg-red-700',
-		outline: 'border border-zinc-300 bg-white hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:hover:bg-zinc-800',
-		secondary: 'bg-zinc-100 text-zinc-900 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-100',
-		ghost: 'hover:bg-zinc-100 dark:hover:bg-zinc-800',
-		link: 'text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-100'
+	const variants = {
+		primary:
+			'bg-accent-solid text-accent-fg shadow-[inset_0_1px_0_oklch(1_0_0/0.16),0_1px_2px_oklch(0.3_0.15_275/0.3),0_0_0_1px_color-mix(in_oklch,var(--accent-solid),black_12%)] hover:bg-accent-solid-hover',
+		secondary:
+			'bg-surface text-fg shadow-[inset_0_0_0_1px_var(--line),var(--elev-xs)] hover:bg-surface-2 hover:shadow-[inset_0_0_0_1px_var(--line-strong),var(--elev-xs)]',
+		ghost: 'text-fg-2 hover-fill hover:text-fg',
+		danger: 'text-neg hover:bg-neg-soft',
+		'danger-solid': 'bg-neg text-white hover:brightness-95'
 	};
-
-	const sizeClasses: Record<Size, string> = {
-		default: 'h-10 px-4 py-2',
-		sm: 'h-9 px-3 text-sm',
-		lg: 'h-11 px-8',
-		icon: 'h-10 w-10'
+	const sizes = {
+		sm: 'h-7 gap-1.5 rounded-md px-2.5 text-[12.5px] [&_svg]:size-3.5',
+		md: 'h-8 gap-2 rounded-lg px-3 text-[13px] [&_svg]:size-4',
+		icon: 'size-8 rounded-lg [&_svg]:size-4',
+		'icon-sm': 'size-7 rounded-md [&_svg]:size-4'
 	};
+	const classes = $derived(
+		cn(
+			'inline-flex shrink-0 items-center justify-center font-medium whitespace-nowrap transition-[background-color,color,transform,box-shadow,filter] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50',
+			variants[variant],
+			sizes[size],
+			className
+		)
+	);
 </script>
 
-<button
-	class={cn(
-		'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
-		variantClasses[variant],
-		sizeClasses[size],
-		className
-	)}
-	{...restProps}
->
-	{@render children?.()}
-</button>
+{#if href}
+	<a {href} class={classes} {...rest as HTMLAnchorAttributes}>{@render children?.()}</a>
+{:else}
+	<button type="button" class={classes} disabled={disabled || loading} {...rest}>
+		{#if loading}
+			<LoaderCircle class="animate-spin" strokeWidth={1.75} />
+		{/if}
+		{@render children?.()}
+	</button>
+{/if}

@@ -1,20 +1,10 @@
 /**
- * Test database helpers: build the real SQLite schema (from schema.sqlite.ts,
- * via drizzle-kit's programmatic API) and insert fixture rows.
+ * Test database helpers that insert fixture rows. The schema itself is created
+ * when the database is opened (see db/sync-schema.ts).
  */
-import { generateSQLiteDrizzleJson, generateSQLiteMigration } from 'drizzle-kit/api';
-import * as sqliteSchema from '$lib/server/db/schema.sqlite';
 import { eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { keywords, papers, projectKeywords, projects } from '$lib/server/db/schema';
-
-export async function createSchema(): Promise<void> {
-	const empty = await generateSQLiteDrizzleJson({});
-	const current = await generateSQLiteDrizzleJson(sqliteSchema as Record<string, unknown>);
-	const statements = await generateSQLiteMigration(empty, current);
-	const client = (db as unknown as { $client: { exec(sql: string): void } }).$client;
-	for (const statement of statements) client.exec(statement);
-}
 
 export async function createProject(
 	name = 'Test project',

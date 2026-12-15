@@ -74,7 +74,7 @@ A useful feature request explains:
 - Node.js ≥ 20.19 (LTS recommended)
 - pnpm ≥ 9
 - A C/C++ toolchain for `better-sqlite3` native compilation (see [docs/installation.md](docs/installation.md))
-- An LLM API key — either a [Vercel AI Gateway](https://vercel.com/ai-gateway) key (free tier works) or a [Google AI Studio](https://aistudio.google.com/apikey) key
+- Optional: a key for an AI provider, added on the Settings page. Tests never use real keys.
 
 ### First-time setup
 
@@ -85,12 +85,6 @@ cd ResearchQ
 
 # Install dependencies
 pnpm install
-
-# Configure — at minimum set AI_GATEWAY_KEY or GOOGLE_GENERATIVE_AI_API_KEY
-cp .env.example .env
-
-# Create the SQLite database
-pnpm db:push
 
 # Run the dev server
 pnpm dev
@@ -107,7 +101,8 @@ pnpm dev
 | `pnpm test` | Unit and integration tests (Vitest, throwaway SQLite databases) |
 | `pnpm format` | Prettier auto-format |
 | `pnpm lint` | Prettier check only (no writes) |
-| `pnpm db:push` | Sync the schema to the SQLite database |
+| `pnpm start` | Run the production build |
+| `pnpm db:push` | Apply renames or removals to the SQLite database (additions are automatic) |
 | `pnpm db:studio` | Open Drizzle Studio to inspect the database |
 
 ---

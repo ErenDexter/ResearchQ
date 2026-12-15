@@ -1,106 +1,31 @@
 <script lang="ts">
-	import { getProjectId } from '$lib/current-project';
-	import Card from '$lib/components/ui/Card.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
+	import Search from 'lucide-svelte/icons/search';
+	import { activity } from '$lib/activity.svelte';
+	import JobRow from '$lib/components/JobRow.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import Progress from '$lib/components/ui/Progress.svelte';
-	import { Clock, RefreshCw } from 'lucide-svelte';
+	import Empty from '$lib/components/ui/Empty.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
 
-	let jobs = $state<any[]>([]);
-	let loading = $state(true);
-
-	async function loadJobs() {
-		loading = true;
-		const res = await fetch(`/api/jobs?projectId=${encodeURIComponent(getProjectId())}`);
-		if (res.ok) {
-			jobs = await res.json();
-		}
-		loading = false;
-	}
-
-	$effect(() => {
-		loadJobs();
+	let { data } = $props();
+	const jobs = $derived.by(() => {
+		const live = new Map(activity.jobs.map((j) => [j.id, j]));
+		return data.jobs.map((j) => live.get(j.id) ?? j);
 	});
-
-	async function retryJob(jobId: string) {
-		const res = await fetch(`/api/jobs/${jobId}`, { method: 'POST' });
-		if (!res.ok) {
-			const data = await res.json().catch(() => ({}));
-			alert(data.error || 'Could not retry this job');
-		}
-		await loadJobs();
-	}
-
-	function getStatusVariant(status: string): 'success' | 'destructive' | 'warning' | 'secondary' {
-		switch (status) {
-			case 'completed': return 'success';
-			case 'failed': return 'destructive';
-			case 'pending': return 'secondary';
-			default: return 'warning';
-		}
-	}
 </script>
 
-<div class="space-y-6">
-	<div>
-		<h1 class="text-2xl font-bold text-zinc-900">Job History</h1>
-		<p class="mt-1 text-sm text-zinc-500">All search jobs and their status</p>
+<PageHeader title="Search history" description="Every search in this project, newest first. Searches run one at a time, and continue by themselves if the server restarts.">
+	{#snippet actions()}<Button variant="primary" href="/search"><Search strokeWidth={1.75} /> New search</Button>{/snippet}
+</PageHeader>
+
+<Section i={1}>
+	<div class="border-t border-line pt-1">
+		{#if jobs.length === 0}
+			<Empty title="No searches yet" body="Start one, and it stays listed here with what it looked for and what it found.">
+				<Button href="/search">Start a search</Button>
+			</Empty>
+		{:else}
+			{#each jobs as job (job.id)}<JobRow {job} />{/each}
+		{/if}
 	</div>
-
-	{#if loading}
-		<p class="py-12 text-center text-sm text-zinc-500">Loading...</p>
-	{:else if jobs.length === 0}
-		<Card class="py-12 text-center">
-			<Clock class="mx-auto mb-3 h-10 w-10 text-zinc-300" />
-			<p class="text-sm text-zinc-500">No search jobs yet.</p>
-			<a href="/search" class="mt-2 inline-block text-sm font-medium text-zinc-900 hover:underline">Start a search</a>
-		</Card>
-	{:else}
-		<div class="space-y-3">
-			{#each jobs as job}
-				<Card class="p-5">
-					<div class="flex items-start justify-between">
-						<div class="flex-1 space-y-2">
-							<div class="flex items-center gap-2">
-								<h3 class="text-sm font-semibold text-zinc-900">{job.query || "(project keywords)"}</h3>
-								<Badge variant="outline">{job.type}</Badge>
-								<Badge variant={getStatusVariant(job.status)}>{job.status}</Badge>
-							</div>
-
-							<div class="flex gap-6 text-xs text-zinc-500">
-								<span>Found: <strong class="text-zinc-700">{job.totalFound || 0}</strong></span>
-								<span>Relevant: <strong class="text-zinc-700">{job.relevantCount || 0}</strong></span>
-								<span>Started: {new Date(job.createdAt).toLocaleString()}</span>
-								{#if job.completedAt}
-									<span>Completed: {new Date(job.completedAt).toLocaleString()}</span>
-								{/if}
-							</div>
-
-							{#if job.status !== 'completed' && job.status !== 'failed'}
-								<Progress value={job.progressPct || 0} />
-							{/if}
-
-							{#if job.error}
-								<p class="text-xs text-red-600">{job.error}</p>
-							{/if}
-						</div>
-
-						{#if job.status === 'completed'}
-							<a
-								href="/papers?jobId={job.id}&relevant=true"
-								class="ml-4 text-sm font-medium text-zinc-600 hover:text-zinc-900"
-							>
-								View papers →
-							</a>
-						{:else if job.status === 'failed'}
-							<Button variant="outline" size="sm" class="ml-4" onclick={() => retryJob(job.id)}>
-								<RefreshCw class="mr-1 h-3 w-3" />
-								Retry
-							</Button>
-						{/if}
-					</div>
-				</Card>
-			{/each}
-		</div>
-	{/if}
-</div>
+</Section>

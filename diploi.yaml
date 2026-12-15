@@ -21,10 +21,8 @@ components:
         - postgres.DATABASE_URL
         - value: postgres
           name: DB_DIALECT
-        - value: gateway
-          name: LLM_PROVIDER
-        - value: google/gemini-3.1-flash-lite
-          name: LLM
+        - value: 200M
+          name: BODY_SIZE_LIMIT
 addons:
   - name: PostgreSQL
     identifier: postgres

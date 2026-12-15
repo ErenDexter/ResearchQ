@@ -2,7 +2,7 @@
 
 > **Turn months of manual paper screening into days of structured, reproducible, AI-assisted research.**
 
-ResearchQ is a purpose-built platform for academics conducting systematic literature reviews, scoping reviews, and evidence syntheses. It combines the OpenAlex academic graph (250M+ papers) with Google Gemini AI to automate the tedious parts of literature review — discovery, screening, extraction, and synthesis — while keeping researchers in full control of every decision.
+ResearchQ is a purpose-built platform for academics conducting systematic literature reviews, scoping reviews, and evidence syntheses. It combines the OpenAlex academic graph (250M+ papers) with the AI model of your choice (Claude, Gemini or OpenAI) to automate the tedious parts of literature review — discovery, screening, extraction, and synthesis — while keeping researchers in full control of every decision.
 
 ---
 
@@ -40,7 +40,7 @@ You review and edit everything before the system starts working. Switch between 
 
 ### Multi-Strategy Paper Discovery
 
-Finding every relevant paper means searching from multiple angles. ResearchQ supports six search strategies, all powered by the OpenAlex academic graph:
+Finding every relevant paper means searching from multiple angles. ResearchQ supports these search strategies, all powered by the OpenAlex academic graph:
 
 | Strategy | What It Does | When to Use |
 |----------|-------------|-------------|
@@ -50,6 +50,9 @@ Finding every relevant paper means searching from multiple angles. ResearchQ sup
 | **Database** | Search by publisher (IEEE, ACM, Springer, Elsevier, Wiley, SAGE, etc.) | Following Kitchenham SLR guidelines requiring database-specific searches |
 | **Cited By** | Forward citation chain — who cites a known paper? | Snowball sampling from a seminal work |
 | **References** | Backward citation chain — what does a paper cite? | Tracing the intellectual lineage |
+| **Reference lists** | Recursive search through the papers your papers have in common, for several rounds | Finding core work that keyword searches miss |
+
+Any search can be limited to **open-access papers**, so everything it finds is free to read.
 
 Every search is tracked with a **live progress feed** showing exactly what the system is doing:
 
@@ -66,13 +69,47 @@ Done in 42.3s — 50 found, 48 new, 18 relevant, 17 metadata extracted
 
 ---
 
+### Search Plans — Every Search, On Record
+
+A systematic review rarely rests on one search. A **search plan** holds all of them, in order:
+
+- **Write them, or have them suggested.** With AI on, ResearchQ proposes searches from your description and criteria. Each is counted on OpenAlex before you see it, and any that find too little, too much or can't be read go back to the AI once to be revised. *Check on OpenAlex* does the same for searches you write yourself.
+- **Run them in order, then go further.** Searches run one at a time in the background. When the last one is done, the plan can follow the reference lists of the papers you included. If you screen by hand, it waits for you first.
+- **Stops without losing anything.** Pause it, or let a failed search or the spending cap pause it: everything found is kept, and *Continue* resumes that same search from its checkpoint, so nothing is searched or paid for twice. It also carries on after a restart.
+- **A protocol you can report and share.** Export the plan, criteria, dimensions and keywords as one JSON file, with when each search ran, what it found, what was new and what was included. Start a new project from someone's file to repeat their review.
+
+---
+
 ### AI-Powered Relevance Screening
 
-After papers are fetched, Gemini AI screens every paper against your project's relevance criteria. This replaces the hours spent reading titles and abstracts manually.
+Screening works with or without AI. Without it, papers wait in a queue you can clear by keyboard. With it, Claude, Gemini or OpenAI reads each title and abstract and decides by your project's criteria.
 
 The AI uses your project's specific relevance definition — not a generic classifier. A paper about "algorithmic auditing" in a healthcare project will be evaluated differently than in a software engineering project, because the prompts are dynamically constructed from your project's description.
 
 Papers are classified as **Relevant** or **Not Relevant** with a confidence score. You can always override the AI's decision on any individual paper.
+
+---
+
+### Spending You Can See and Limit
+
+AI costs are small per paper but add up over a review, so ResearchQ keeps the books:
+
+- **Every call in US dollars**, by purpose, project and model, with the running total on every page and the cost of each search
+- **A cap** for each day, each month or in total, checked before every call rather than after
+- **Nothing lost at the cap:** papers, decisions and details are saved, and the search continues from there when you raise it
+- **Free use shown as free:** OpenAlex's daily allowance doesn't count as spending
+
+---
+
+### PDF Corpus
+
+Build a full-text corpus from your included papers:
+
+- Download one PDF, a selection, or everything that's missing, in the background
+- Tries OpenAlex's own copy, then open-access links, then Unpaywall. Only freely available papers are downloaded.
+- Leaves papers behind a paywall out of batches, and lists them separately
+- Says why a PDF couldn't be fetched, and lets you add your own copy
+- Saves everything as a ZIP with JSON, CSV and BibTeX lists that match each file to its paper
 
 ---
 
@@ -195,7 +232,7 @@ When you apply a methodology to your project, ResearchQ creates a **phase-by-pha
 - **Per-Phase Notes** — add your observations and decisions at each step
 - **Output Generation** — click "Generate" on any expected output and the system creates it from your paper data:
 
-**20 output types available**, including:
+**18 output types available:**
 
 | Output | How It's Generated |
 |--------|-------------------|
@@ -240,13 +277,14 @@ ResearchQ speaks the language of academic tools:
 
 | Traditional Approach | ResearchQ |
 |---------------------|-----------|
-| Search each database manually | One platform, six search strategies, all logged |
+| Search each database manually | One platform, seven search strategies, all logged |
 | Read every title and abstract yourself | AI screens papers against your criteria |
 | Build extraction spreadsheets by hand | Metadata extracted automatically |
 | Follow PRISMA checklist on paper | Guided phase stepper with auto-generated outputs |
 | Spend weeks on a single review | Complete a rigorous review in days |
 | Results locked in local spreadsheets | Export to BibTeX, CSV, DOCX, JSON anytime |
 | No way to verify reproducibility | Every search, decision, and extraction is logged |
+| Search strings kept in a notes file | A search plan that runs them, records what each found, and exports as a shareable protocol |
 
 ---
 
@@ -263,7 +301,7 @@ ResearchQ speaks the language of academic tools:
 ## Technical Foundation
 
 - **Paper data:** OpenAlex academic graph — 250M+ papers, open and free
-- **AI engine:** Google Gemini via Vercel AI Gateway — relevance screening, metadata extraction, synthesis
+- **AI engine (optional):** Claude, Gemini, OpenAI or Vercel AI Gateway — relevance screening, metadata extraction, synthesis
 - **Database:** Postgres (Neon) — production-grade, scalable
 - **Deployment:** Digital Ocean App Platform — persistent, reliable
 - **Framework:** SvelteKit — fast, modern web application

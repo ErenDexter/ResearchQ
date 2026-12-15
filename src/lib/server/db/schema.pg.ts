@@ -90,6 +90,15 @@ export const papers = pgTable('papers', {
 	searchJobId: text('search_job_id'),
 	journalName: text('journal_name'),
 	citedByCount: integer('cited_by_count'),
+	workType: text('work_type'), // OpenAlex type: 'article', 'review', 'preprint', ...
+	relevanceConfidence: doublePrecision('relevance_confidence'), // the model's own 0–1 confidence in its screening decision
+	oaStatus: text('oa_status'), // 'gold' | 'green' | 'hybrid' | 'bronze' | 'diamond' | 'closed'
+	license: text('license'), // licence of the best open-access copy, e.g. 'cc-by'
+	pdfUrl: text('pdf_url'), // direct PDF link of the best open-access copy
+	hasOpenalexPdf: boolean('has_openalex_pdf'), // OpenAlex holds a copy of the PDF
+	referencedWorks: text('referenced_works'), // JSON array of OpenAlex ids this paper cites
+	needsDimensions: boolean('needs_dimensions').notNull().default(false), // details are saved, sorting by dimension is still to do
+	linkCount: integer('link_count'), // papers found through reference lists: how many project papers they are linked to
 	createdAt: text('created_at')
 		.notNull()
 		.default(sql`now()::text`)
@@ -193,6 +202,18 @@ export const searchJobs = pgTable('search_jobs', {
 	dateFrom: text('date_from'), // YYYY-MM-DD — filter papers published on or after this date
 	dateTo: text('date_to'), // YYYY-MM-DD — filter papers published on or before this date
 	skipRelevanceFilter: boolean('skip_relevance_filter').notNull().default(false), // if true, skip Gemini Phase 3, mark all as relevant
+	openAccessOnly: boolean('open_access_only').notNull().default(false), // topic searches
+	titleAbstractOnly: boolean('title_abstract_only').notNull().default(false), // topic searches: ignore full-text matches
+	screeningMode: text('screening_mode'), // 'ai' | 'none' (leave for a person) | 'include_all'; null on jobs from older versions
+	stopReason: text('stop_reason'), // 'cap' when the spending cap stopped it; null when a person did
+	spentMicros: integer('spent_micros').notNull().default(0), // what it has cost so far, in millionths of a dollar
+	notice: text('notice'), // something the user should know about a job that did finish
+	followRounds: integer('follow_rounds').notNull().default(0), // further rounds of reference following after this job
+	followDirection: text('follow_direction').notNull().default('references'), // 'references' | 'cited_by' | 'both'
+	followPerRound: integer('follow_per_round'), // most papers to add per round
+	followMinLinks: integer('follow_min_links'), // a candidate must be linked to at least this many project papers
+	round: integer('round').notNull().default(0), // 0 = started by a person, n = nth reference-following round
+	parentJobId: text('parent_job_id'),
 	completedPhases: text('completed_phases'), // JSON array e.g. ["search","store","filter","extract","keywords"]
 	statusMessage: text('status_message'), // live progress detail shown in UI
 	createdAt: text('created_at')
@@ -215,7 +236,7 @@ export const searchCursors = pgTable('search_cursors', {
 	nextCursor: text('next_cursor'), // null means exhausted
 	totalFetched: integer('total_fetched').notNull().default(0),
 	lastJobId: text('last_job_id')
-		.references(() => searchJobs.id),
+		.references(() => searchJobs.id, { onDelete: 'set null' }),
 	createdAt: text('created_at')
 		.notNull()
 		.default(sql`now()::text`),
@@ -242,7 +263,7 @@ export const jobWorksCache = pgTable('job_works_cache', {
 		.default(sql`now()::text`)
 });
 
-// ─── Search Plans (agentic search orchestration) ───────────────────
+// ─── Search Plans: the searches a review needs, run in order ───────
 export const searchPlans = pgTable('search_plans', {
 	id: text('id')
 		.primaryKey()
@@ -251,12 +272,18 @@ export const searchPlans = pgTable('search_plans', {
 		.notNull()
 		.references(() => projects.id, { onDelete: 'cascade' }),
 	name: text('name').notNull(),
-	status: text('status').notNull().default('planning'), // 'planning' | 'running' | 'paused' | 'completed'
+	status: text('status').notNull().default('planning'), // 'planning' | 'running' | 'paused' | 'waiting' | 'done'
+	settings: text('settings'), // JSON PlanSettings: limits, screening and reference following for every search
+	message: text('message'), // why it is paused or waiting
+	followJobId: text('follow_job_id'), // first round of the reference following that ends the plan
 	createdAt: text('created_at')
 		.notNull()
 		.default(sql`now()::text`),
 	completedAt: text('completed_at')
-});
+}, (table) => [
+	// One plan per project.
+	uniqueIndex('search_plans_project_unique').on(table.projectId)
+]);
 
 // ─── Search Steps (individual steps within a plan) ──────────────────
 export const searchSteps = pgTable('search_steps', {
@@ -267,10 +294,15 @@ export const searchSteps = pgTable('search_steps', {
 		.notNull()
 		.references(() => searchPlans.id, { onDelete: 'cascade' }),
 	jobId: text('job_id')
-		.references(() => searchJobs.id), // linked when executed
-	strategy: text('strategy').notNull(), // JSON SearchStrategy
-	status: text('status').notNull().default('proposed'), // 'proposed' | 'approved' | 'running' | 'completed' | 'skipped'
-	reason: text('reason'), // LLM explanation for why this step was proposed
+		.references(() => searchJobs.id, { onDelete: 'set null' }), // its latest run
+	strategy: text('strategy').notNull(), // search type: 'topic'
+	label: text('label'), // short name, e.g. "A1 superstructure"
+	query: text('query').notNull().default(''),
+	maxResults: integer('max_results'),
+	dateFrom: text('date_from'),
+	dateTo: text('date_to'),
+	status: text('status').notNull().default('proposed'), // unused: a step's state is its job's
+	reason: text('reason'), // why the search is in the plan
 	position: integer('position').notNull().default(0),
 	parentStepId: text('parent_step_id'), // which step generated this one
 	papersFound: integer('papers_found').notNull().default(0),
@@ -376,4 +408,78 @@ export const reviewOutputs = pgTable('review_outputs', {
 	generatedAt: text('generated_at')
 		.notNull()
 		.default(sql`now()::text`)
+});
+
+// ─── Paper files (downloaded full text) ─────────────────────────────
+// One row per paper whose PDF was requested. The file itself is on disk.
+export const paperFiles = pgTable('paper_files', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => crypto.randomUUID()),
+	paperId: text('paper_id')
+		.notNull()
+		.references(() => papers.id, { onDelete: 'cascade' }),
+	projectId: text('project_id')
+		.notNull()
+		.references(() => projects.id, { onDelete: 'cascade' }),
+	status: text('status').notNull().default('queued'), // 'queued' | 'downloading' | 'downloaded' | 'failed'
+	priority: integer('priority').notNull().default(0), // single requests go ahead of batches
+	source: text('source'), // 'openalex' | 'open_access' | 'unpaywall' | 'upload'
+	sourceUrl: text('source_url'),
+	fileName: text('file_name'), // relative to the project's folder
+	sizeBytes: integer('size_bytes'),
+	sha256: text('sha256'),
+	license: text('license'),
+	errorCode: text('error_code'),
+	error: text('error'),
+	attempts: integer('attempts').notNull().default(0),
+	requestedAt: text('requested_at')
+		.notNull()
+		.default(sql`now()::text`),
+	downloadedAt: text('downloaded_at')
+}, (table) => [
+	uniqueIndex('paper_files_paper_unique').on(table.paperId),
+	index('paper_files_project_status_idx').on(table.projectId, table.status)
+]);
+
+// ─── App settings ───────────────────────────────────────────────────
+// Installation-wide settings from the Settings page, including API keys.
+export const appSettings = pgTable('app_settings', {
+	key: text('key').primaryKey(),
+	value: text('value').notNull(),
+	updatedAt: text('updated_at')
+		.notNull()
+		.default(sql`now()::text`)
+});
+
+// ─── Spending ───────────────────────────────────────────────────────
+// One row per call that costs something. No foreign keys: what was spent stays on
+// record after its project or search is deleted. Amounts are millionths of a dollar.
+export const apiUsage = pgTable('api_usage', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => crypto.randomUUID()),
+	createdAt: text('created_at').notNull(), // ISO 8601, UTC
+	service: text('service').notNull(), // 'anthropic' | 'google' | 'openai' | 'gateway' | 'openalex'
+	model: text('model'),
+	purpose: text('purpose').notNull(), // see $lib/spending
+	projectId: text('project_id'),
+	jobId: text('job_id'),
+	inputTokens: integer('input_tokens').notNull().default(0),
+	outputTokens: integer('output_tokens').notNull().default(0),
+	costMicros: integer('cost_micros').notNull(), // while held: the most the call can cost
+	freeMicros: integer('free_micros').notNull().default(0), // covered by a free allowance
+	status: text('status').notNull(), // 'held' (call in progress) | 'done'
+	estimated: boolean('estimated').notNull().default(false), // cut off, so counted at the most it can have cost
+	priced: boolean('priced').notNull().default(true) // false: the model's price wasn't known
+}, (table) => [
+	index('api_usage_created_idx').on(table.createdAt),
+	index('api_usage_job_idx').on(table.jobId)
+]);
+
+// Published model prices, refreshed daily (see server/prices.ts).
+export const modelPrices = pgTable('model_prices', {
+	model: text('model').primaryKey(), // 'anthropic/claude-haiku-5-5'
+	price: text('price').notNull(), // JSON, see ModelPrice in $lib/spending
+	fetchedAt: text('fetched_at').notNull()
 });

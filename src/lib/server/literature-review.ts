@@ -9,9 +9,8 @@
  * which subset of the included studies they were generated from.
  */
 
-import { generateText } from 'ai';
 import { z } from 'zod';
-import { getModel, generateStructured, MalformedLlmOutputError } from './llm';
+import { generateProse, generateStructured, MalformedLlmOutputError } from './llm';
 import { db } from './db';
 import {
 	papers,
@@ -26,12 +25,13 @@ import {
 	projectReviews,
 	reviewOutputs
 } from './db/schema';
-import { and, asc, count, countDistinct, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, countDistinct, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { numeric } from './db/helpers';
 import { loadPromptContext } from './project-context';
 import { loadPaperRelations } from './paper-relations';
 import { SCREENING_DECISION_LABELS, screeningDecision, screeningReason, screeningSourceLabel } from '$lib/screening';
 import type { TableColumn } from '$lib/review-output';
+import { JOB_TYPE_LABELS, jobTitle, type JobType } from '$lib/search-jobs';
 
 // ─── Output Type Registry ──────────────────────────────────────────
 
@@ -163,7 +163,10 @@ export async function generateOutput(
 			contentJson = await generateCodingFramework(projectId);
 			break;
 		default:
-			contentMarkdown = `Output type "${outputType}" generation is not yet implemented.`;
+			throw new OutputGenerationError(
+				`${meta.label} needs effect sizes from each study, which ResearchQ doesn’t extract yet.`,
+				400
+			);
 	}
 
 	// Regenerating replaces the previous version of this output for the same phase.
@@ -193,6 +196,10 @@ export async function generateOutput(
 }
 
 // ─── Shared queries ────────────────────────────────────────────────
+
+/** AI screening runs share the job table but identify no records. */
+const isSearchIn = (projectId: string) =>
+	and(eq(searchJobs.projectId, projectId), ne(searchJobs.type, 'ai_screening'));
 
 const includedIn = (projectId: string) => and(eq(papers.projectId, projectId), eq(papers.isRelevant, true));
 
@@ -227,7 +234,7 @@ async function generatePrismaFlow(projectId: string) {
 	const [{ identified }] = await db
 		.select({ identified: numeric(sql`COALESCE(SUM(${searchJobs.totalFound}), 0)`) })
 		.from(searchJobs)
-		.where(eq(searchJobs.projectId, projectId));
+		.where(isSearchIn(projectId));
 
 	const bySource = await db
 		.select({ isRelevant: papers.isRelevant, source: papers.relevanceSource, n: count() })
@@ -269,7 +276,7 @@ async function generateSearchStrategyLog(projectId: string) {
 	const jobs = await db
 		.select()
 		.from(searchJobs)
-		.where(eq(searchJobs.projectId, projectId))
+		.where(isSearchIn(projectId))
 		.orderBy(searchJobs.createdAt);
 
 	// Publisher/database names per job, in one query
@@ -297,8 +304,13 @@ async function generateSearchStrategyLog(projectId: string) {
 		const pubs = publishersByJob.get(job.id) || [];
 		const source = pubs.length > 0 ? `${pubs.join(', ')} via OpenAlex` : 'OpenAlex';
 		const range = job.dateFrom || job.dateTo ? `${job.dateFrom || '…'} – ${job.dateTo || '…'}` : 'All dates';
-		const query = job.query || (job.type === 'topic' ? '(project keywords)' : '—');
-		md += `| ${i + 1} | ${job.type} | ${cell(query)} | ${cell(source)} | ${range} | ${job.createdAt?.slice(0, 10) || '—'} | ${job.status} | ${job.totalFound || 0} | ${job.relevantCount || 0} |\n`;
+		const limits = [
+			job.titleAbstractOnly && 'title and abstract only',
+			job.openAccessOnly && 'open access only',
+			job.type === 'follow_references' && `linked to at least ${job.followMinLinks ?? 2} papers`
+		].filter(Boolean);
+		const query = jobTitle(job) + (limits.length > 0 ? ` (${limits.join('; ')})` : '');
+		md += `| ${i + 1} | ${JOB_TYPE_LABELS[job.type as JobType] ?? job.type} | ${cell(query)} | ${cell(source)} | ${range} | ${job.createdAt?.slice(0, 10) || '—'} | ${job.status} | ${job.totalFound || 0} | ${job.relevantCount || 0} |\n`;
 	});
 
 	const totalFound = jobs.reduce((sum, j) => sum + (j.totalFound || 0), 0);
@@ -531,10 +543,7 @@ async function getStudySample(projectId: string, outputLabel: string, limit = 50
 	};
 }
 
-async function llmGenerate(prompt: string): Promise<string> {
-	const { text } = await generateText({ model: getModel(), prompt });
-	return text.trim();
-}
+const llmGenerate = (prompt: string) => generateProse('review', prompt);
 
 /** Prepends the sample disclosure to an LLM-written markdown output. */
 function withNote(note: string, markdown: string): string {
@@ -544,7 +553,7 @@ function withNote(note: string, markdown: string): string {
 /** Structured LLM call for review outputs: malformed output becomes a user-facing error. */
 async function generateReviewData<T>(schema: z.ZodType<T>, prompt: string, outputLabel: string): Promise<T> {
 	try {
-		return await generateStructured(schema, prompt);
+		return await generateStructured('review', schema, prompt);
 	} catch (err) {
 		if (err instanceof MalformedLlmOutputError) {
 			throw new OutputGenerationError(`The model returned an unusable ${outputLabel}. Please try again.`, 502);

@@ -2,16 +2,28 @@ import type { Handle, ServerInit } from '@sveltejs/kit';
 import { timingSafeEqual } from 'node:crypto';
 import { env } from '$env/dynamic/private';
 import { ensureMethodologiesSeeded } from '$lib/server/db/seed-methodologies';
+import { downloadQueue } from '$lib/server/download-queue';
 import { recoverInterruptedJobs } from '$lib/server/job-queue';
+import { watchPlans } from '$lib/server/search-plan';
+import { settleAbandoned } from '$lib/server/spending';
 
 export const init: ServerInit = async () => {
-	// Best-effort: on a fresh install the tables may not exist until `pnpm db:push`
-	// has run. Seeding is retried lazily by the root layout in that case.
+	// Best-effort: on Postgres the tables may not exist until `pnpm db:push:pg` has
+	// run. Seeding is retried lazily by the root layout in that case.
 	try {
 		await ensureMethodologiesSeeded();
 	} catch (err) {
 		console.error(
-			'[startup] Could not seed methodologies (has `pnpm db:push` been run?):',
+			'[startup] Could not seed methodologies (on Postgres: has `pnpm db:push:pg` been run?):',
+			err instanceof Error ? err.message : err
+		);
+	}
+	// Before anything can spend again: calls the last run never finished count too.
+	try {
+		await settleAbandoned();
+	} catch (err) {
+		console.error(
+			'[startup] Could not settle interrupted calls:',
 			err instanceof Error ? err.message : err
 		);
 	}
@@ -20,6 +32,23 @@ export const init: ServerInit = async () => {
 	} catch (err) {
 		console.error(
 			'[startup] Could not recover interrupted jobs:',
+			err instanceof Error ? err.message : err
+		);
+	}
+	// After the jobs: a plan whose search finished just before the restart starts its next one.
+	try {
+		await watchPlans();
+	} catch (err) {
+		console.error(
+			'[startup] Could not continue search plans:',
+			err instanceof Error ? err.message : err
+		);
+	}
+	try {
+		await downloadQueue.recover();
+	} catch (err) {
+		console.error(
+			'[startup] Could not continue interrupted downloads:',
 			err instanceof Error ? err.message : err
 		);
 	}

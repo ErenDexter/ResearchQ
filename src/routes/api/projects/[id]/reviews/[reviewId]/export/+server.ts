@@ -60,7 +60,8 @@ export const GET: RequestHandler = async ({ params, url }) => {
 
 	for (const phase of phases) {
 		const prog = progressMap.get(phase.id);
-		const statusEmoji = prog?.status === 'completed' ? '[x]' : prog?.status === 'in_progress' ? '[-]' : '[ ]';
+		const statusEmoji =
+			prog?.status === 'completed' ? '[x]' : prog?.status === 'in_progress' ? '[-]' : '[ ]';
 
 		md += `## Phase ${phase.position + 1}: ${phase.name} ${statusEmoji}\n\n`;
 		if (phase.description) md += `${phase.description}\n\n`;
@@ -88,12 +89,21 @@ export const GET: RequestHandler = async ({ params, url }) => {
 	}
 
 	if (format === 'json') {
-		return new Response(JSON.stringify({ review, methodology, phases, progress, outputs }, null, 2), {
-			headers: { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="review-report.json"' }
-		});
+		return new Response(
+			JSON.stringify({ review, methodology, phases, progress, outputs }, null, 2),
+			{
+				headers: {
+					'Content-Type': 'application/json',
+					'Content-Disposition': 'attachment; filename="review-report.json"'
+				}
+			}
+		);
 	}
 
 	return new Response(md, {
-		headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': 'attachment; filename="review-report.md"' }
+		headers: {
+			'Content-Type': 'text/markdown; charset=utf-8',
+			'Content-Disposition': 'attachment; filename="review-report.md"'
+		}
 	});
 };

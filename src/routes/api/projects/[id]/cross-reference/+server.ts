@@ -23,7 +23,13 @@ export const GET: RequestHandler = async ({ params, url }) => {
 	const where = buildPaperWhere(parsePaperFilters(params.id, url.searchParams));
 
 	const [paperList, [{ total }]] = await Promise.all([
-		db.select().from(papers).where(where).orderBy(order, asc(papers.id)).limit(limit).offset(offset),
+		db
+			.select()
+			.from(papers)
+			.where(where)
+			.orderBy(order, asc(papers.id))
+			.limit(limit)
+			.offset(offset),
 		db.select({ total: count() }).from(papers).where(where)
 	]);
 

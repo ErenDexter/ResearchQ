@@ -2,19 +2,18 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import {
-	projects,
+	keywords,
 	projectDimensions,
 	projectKeywords,
-	keywords
+	projects,
+	searchCursors,
+	searchPlans
 } from '$lib/server/db/schema';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { deleteProjectFolder } from '$lib/server/paper-library';
 
 export const GET: RequestHandler = async ({ params }) => {
-	const [project] = await db
-		.select()
-		.from(projects)
-		.where(eq(projects.id, params.id))
-		.limit(1);
+	const [project] = await db.select().from(projects).where(eq(projects.id, params.id)).limit(1);
 
 	if (!project) {
 		return json({ error: 'Project not found' }, { status: 404 });
@@ -63,13 +62,15 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		}
 		updates.status = body.status;
 	}
-	if (body.relevanceDefinition !== undefined) updates.relevanceDefinition = body.relevanceDefinition;
+	if (body.relevanceDefinition !== undefined)
+		updates.relevanceDefinition = body.relevanceDefinition;
 	if (body.relevanceCriteria !== undefined)
 		updates.relevanceCriteria =
 			typeof body.relevanceCriteria === 'string'
 				? body.relevanceCriteria
 				: JSON.stringify(body.relevanceCriteria);
-	if (body.customPromptContext !== undefined) updates.customPromptContext = body.customPromptContext;
+	if (body.customPromptContext !== undefined)
+		updates.customPromptContext = body.customPromptContext;
 
 	updates.updatedAt = new Date().toISOString();
 
@@ -80,6 +81,14 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 };
 
 export const DELETE: RequestHandler = async ({ params }) => {
+	// Postgres may remove a project's searches before what points at them, which databases
+	// set up before those links cleared themselves refuse. So those links go first.
+	await db.delete(searchPlans).where(eq(searchPlans.projectId, params.id));
+	await db
+		.update(searchCursors)
+		.set({ lastJobId: null })
+		.where(eq(searchCursors.projectId, params.id));
 	await db.delete(projects).where(eq(projects.id, params.id));
+	await deleteProjectFolder(params.id);
 	return json({ success: true });
 };

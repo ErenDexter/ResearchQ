@@ -1,113 +1,80 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
+	import Plus from 'lucide-svelte/icons/plus';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import { api, attempt } from '$lib/api';
+	import { setProjectId } from '$lib/current-project';
+	import { plural, timeAgo } from '$lib/format';
 	import Button from '$lib/components/ui/Button.svelte';
-	import Card from '$lib/components/ui/Card.svelte';
-	import { FolderOpen, Plus, Archive, Trash2 } from 'lucide-svelte';
+	import { confirm } from '$lib/components/ui/confirm.svelte';
+	import Menu from '$lib/components/ui/Menu.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
+	import Status from '$lib/components/ui/Status.svelte';
 
-	interface Project {
-		id: string;
-		name: string;
-		description: string;
-		status: string;
-		paperCount: number;
-		keywordCount: number;
-		createdAt: string;
+	let { data } = $props();
+	type Project = (typeof data.list)[number];
+	const groups = $derived(
+		[
+			{ title: 'Active', items: data.list.filter((p) => p.status !== 'archived') },
+			{ title: 'Archived', items: data.list.filter((p) => p.status === 'archived') }
+		].filter((g) => g.items.length > 0)
+	);
+
+	async function open(project: Project) {
+		setProjectId(project.id);
+		await goto('/', { invalidateAll: true });
 	}
-
-	let projects: Project[] = $state([]);
-	let loading = $state(true);
-
-	onMount(async () => {
-		const res = await fetch('/api/projects');
-		const data = await res.json();
-		projects = data.projects || [];
-		loading = false;
-	});
-
-	async function deleteProject(id: string) {
-		if (!confirm('Delete this project and all its data?')) return;
-		await fetch(`/api/projects/${id}`, { method: 'DELETE' });
-		projects = projects.filter((p) => p.id !== id);
+	async function setStatus(project: Project, status: 'active' | 'archived') {
+		await attempt(() => api('PATCH', `/api/projects/${project.id}`, { status }));
+		await invalidateAll();
 	}
-
-	async function archiveProject(id: string) {
-		await fetch(`/api/projects/${id}`, {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ status: 'archived' })
+	async function remove(project: Project) {
+		const sure = await confirm({
+			title: `Delete “${project.name}”?`,
+			body: `This deletes its ${plural(project.paperCount, 'paper')}, searches, reviews and saved PDFs. It can’t be undone. To put it aside instead, archive it.`,
+			action: 'Delete project',
+			danger: true
 		});
-		projects = projects.map((p) => (p.id === id ? { ...p, status: 'archived' } : p));
+		if (!sure) return;
+		await attempt(() => api('DELETE', `/api/projects/${project.id}`));
+		await invalidateAll();
 	}
 </script>
 
-<div>
-	<div class="flex items-center justify-between">
-		<div>
-			<h1 class="text-2xl font-bold text-zinc-900">Projects</h1>
-			<p class="mt-1 text-sm text-zinc-500">
-				Each project defines a research domain with its own keywords, analysis framework, and paper collection.
-			</p>
-		</div>
-		<a href="/projects/new">
-			<Button>
-				<Plus class="mr-2 h-4 w-4" />
-				New Project
-			</Button>
-		</a>
-	</div>
+<PageHeader title="Projects" description="One project per review, each with its own papers, keywords and criteria.">
+	{#snippet actions()}<Button variant="primary" href="/projects/new"><Plus strokeWidth={1.75} /> New project</Button>{/snippet}
+</PageHeader>
 
-	{#if loading}
-		<p class="mt-8 text-sm text-zinc-500">Loading projects...</p>
-	{:else if projects.length === 0}
-		<div class="mt-8 rounded-lg border-2 border-dashed border-zinc-300 p-12 text-center">
-			<FolderOpen class="mx-auto h-12 w-12 text-zinc-400" />
-			<h3 class="mt-4 text-lg font-medium text-zinc-900">No projects yet</h3>
-			<p class="mt-2 text-sm text-zinc-500">Create your first research project to get started.</p>
-			<a href="/projects/new" class="mt-4 inline-block">
-				<Button>Create Project</Button>
-			</a>
-		</div>
-	{:else}
-		<div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-			{#each projects as project}
-				<Card class="flex flex-col p-5">
-					<div class="flex items-start justify-between">
-						<div class="flex-1 min-w-0">
-							<h3 class="font-semibold text-zinc-900 truncate">{project.name}</h3>
-							<p class="mt-1 text-sm text-zinc-500 line-clamp-2">{project.description}</p>
-						</div>
-						<Badge variant={project.status === 'active' ? 'success' : 'secondary'}>
-							{project.status}
-						</Badge>
-					</div>
-
-					<div class="mt-4 flex items-center gap-4 text-sm text-zinc-500">
-						<span>{project.paperCount} papers</span>
-						<span>{project.keywordCount} keywords</span>
-					</div>
-
-					<div class="mt-4 flex items-center gap-2 border-t border-zinc-100 pt-4">
-						<a href="/projects/{project.id}/settings" class="flex-1">
-							<Button variant="outline" class="w-full text-sm">Settings</Button>
-						</a>
-						<button
-							onclick={() => archiveProject(project.id)}
-							class="rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600"
-							title="Archive"
-						>
-							<Archive class="h-4 w-4" />
-						</button>
-						<button
-							onclick={() => deleteProject(project.id)}
-							class="rounded-lg p-2 text-zinc-400 hover:bg-red-50 hover:text-red-600"
-							title="Delete"
-						>
-							<Trash2 class="h-4 w-4" />
-						</button>
-					</div>
-				</Card>
+<div class="space-y-12">
+	{#each groups as group, g (group.title)}
+		<Section title={group.title} i={g + 1} flush>
+			{#each group.items as project (project.id)}
+				<div class="row flex items-start justify-between gap-6 py-4">
+					<button type="button" onclick={() => open(project)} class="min-w-0 flex-1 text-left">
+						<span class="flex items-center gap-3">
+							<span class="truncate text-[14px] font-medium">{project.name}</span>
+							{#if project.id === page.data.currentProjectId}<Status tone="accent" label="Open now" />{/if}
+						</span>
+						<span class="mt-0.5 line-clamp-2 max-w-[84ch] text-[13px] text-fg-2">{project.description}</span>
+						<span class="mt-1 block text-[12px] text-fg-3">
+							{plural(project.paperCount, 'paper')} · {plural(project.keywordCount, 'keyword')} · created {timeAgo(project.createdAt)}
+						</span>
+					</button>
+					<Menu
+						ariaLabel="Actions for {project.name}"
+						items={[
+							{ label: 'Open', onselect: () => void open(project) },
+							{ label: 'Set up', href: `/projects/${project.id}/settings` },
+							project.status === 'archived'
+								? { label: 'Bring back', onselect: () => void setStatus(project, 'active') }
+								: { label: 'Archive', onselect: () => void setStatus(project, 'archived') },
+							'separator',
+							{ label: 'Delete…', danger: true, onselect: () => void remove(project) }
+						]}
+					/>
+				</div>
 			{/each}
-		</div>
-	{/if}
+		</Section>
+	{/each}
 </div>

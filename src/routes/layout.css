@@ -1,31 +1,561 @@
 @import 'tailwindcss';
 
-/* Force light mode — dark: classes only activate with .dark ancestor (never added) */
 @custom-variant dark (&:is(.dark *));
 
-@theme {
-	--color-primary: #18181b;
-	--color-primary-foreground: #fafafa;
-	--color-muted: #f4f4f5;
-	--color-muted-foreground: #71717a;
-	--color-accent: #f4f4f5;
-	--color-accent-foreground: #18181b;
-	--color-border: #e4e4e7;
-	--color-ring: #a1a1aa;
-	--color-sidebar: #fafafa;
-	--color-sidebar-border: #e4e4e7;
+/* ─── Font ─────────────────────────────────────────────────────────
+   Official Inter 4.1 variable build with every OpenType feature kept. */
+@font-face {
+	font-family: 'InterVariable';
+	src: url('/fonts/InterVariable.woff2') format('woff2');
+	font-weight: 100 900;
+	font-style: normal;
+	font-display: swap;
 }
 
-html {
-	font-family:
-		'Inter',
-		ui-sans-serif,
-		system-ui,
-		-apple-system,
-		sans-serif;
+/* ─── Tokens ───────────────────────────────────────────────────────
+   Desk (--bg) and paper (--surface), one indigo accent, greys tinted with
+   the same hue. Every colour has a dark value. */
+:root {
+	color-scheme: light;
+	--bg: oklch(0.966 0.006 275);
+	--surface: oklch(0.997 0.001 275);
+	--surface-2: oklch(0.976 0.004 275);
+	--surface-3: oklch(0.95 0.007 275);
+	--line: oklch(0.915 0.007 275);
+	--line-strong: oklch(0.85 0.01 275);
+	--fg: oklch(0.205 0.024 275);
+	--fg-2: oklch(0.415 0.02 275);
+	--fg-3: oklch(0.545 0.017 275);
+	--accent: oklch(0.51 0.2 275);
+	--accent-hover: oklch(0.455 0.2 275);
+	--accent-soft: oklch(0.955 0.024 275);
+	--accent-line: oklch(0.85 0.07 275);
+	--accent-fg: oklch(0.99 0 0);
+	--accent-solid: oklch(0.51 0.2 275);
+	--accent-solid-hover: oklch(0.455 0.2 275);
+	--pos: oklch(0.535 0.13 158);
+	--pos-soft: oklch(0.956 0.034 158);
+	--neg: oklch(0.55 0.19 24);
+	--neg-soft: oklch(0.958 0.026 22);
+	--neu: oklch(0.83 0.012 275);
+	--warn: oklch(0.72 0.15 68);
+	--warn-soft: oklch(0.966 0.038 80);
+	--warn-fg: oklch(0.52 0.12 58);
+	--ring: oklch(0.51 0.2 275 / 0.35);
+	--scrim: oklch(0.2 0.03 275 / 0.24);
+
+	--elev-xs: 0 1px 2px oklch(0.2 0.03 275 / 0.06);
+	--elev-sm: 0 1px 2px oklch(0.2 0.03 275 / 0.05), 0 3px 10px -4px oklch(0.2 0.03 275 / 0.12);
+	--elev-lg:
+		0 0 0 1px oklch(0.2 0.03 275 / 0.07), 0 3px 8px -2px oklch(0.2 0.03 275 / 0.08),
+		0 18px 40px -12px oklch(0.2 0.03 275 / 0.24);
+	--elev-sheet:
+		0 0 0 1px oklch(0.2 0.03 275 / 0.075), 0 1px 3px oklch(0.2 0.03 275 / 0.05),
+		0 16px 48px -28px oklch(0.2 0.03 275 / 0.22);
+
+	--ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+	--spring: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 
-body {
-	@apply bg-white text-zinc-950 antialiased;
+.dark {
+	color-scheme: dark;
+	--bg: oklch(0.136 0.012 275);
+	--surface: oklch(0.172 0.013 275);
+	--surface-2: oklch(0.198 0.014 275);
+	--surface-3: oklch(0.229 0.016 275);
+	--line: oklch(0.252 0.015 275);
+	--line-strong: oklch(0.325 0.018 275);
+	--fg: oklch(0.955 0.006 275);
+	--fg-2: oklch(0.775 0.014 275);
+	--fg-3: oklch(0.605 0.016 275);
+	--accent: oklch(0.665 0.17 277);
+	--accent-hover: oklch(0.72 0.15 277);
+	--accent-soft: oklch(0.255 0.06 277);
+	--accent-line: oklch(0.42 0.11 277);
+	--accent-solid: oklch(0.545 0.2 277);
+	--accent-solid-hover: oklch(0.59 0.19 277);
+	--pos: oklch(0.74 0.13 158);
+	--pos-soft: oklch(0.255 0.045 158);
+	--neg: oklch(0.7 0.16 22);
+	--neg-soft: oklch(0.265 0.055 22);
+	--neu: oklch(0.43 0.014 275);
+	--warn: oklch(0.8 0.14 75);
+	--warn-soft: oklch(0.27 0.05 75);
+	--warn-fg: oklch(0.83 0.12 78);
+	--ring: oklch(0.665 0.17 277 / 0.45);
+	--scrim: oklch(0 0 0 / 0.55);
+
+	--elev-xs: 0 1px 2px oklch(0 0 0 / 0.3);
+	--elev-sm: 0 1px 2px oklch(0 0 0 / 0.3), 0 3px 10px -4px oklch(0 0 0 / 0.5);
+	--elev-lg: 0 0 0 1px oklch(1 0 0 / 0.08), 0 3px 8px -2px oklch(0 0 0 / 0.4), 0 18px 40px -12px oklch(0 0 0 / 0.7);
+	--elev-sheet: 0 0 0 1px oklch(1 0 0 / 0.055), 0 1px 3px oklch(0 0 0 / 0.3), 0 16px 48px -28px oklch(0 0 0 / 0.7);
 }
 
+@theme inline {
+	--font-sans: 'InterVariable', ui-sans-serif, system-ui, sans-serif;
+	--color-bg: var(--bg);
+	--color-surface: var(--surface);
+	--color-surface-2: var(--surface-2);
+	--color-surface-3: var(--surface-3);
+	--color-line: var(--line);
+	--color-line-strong: var(--line-strong);
+	--color-fg: var(--fg);
+	--color-fg-2: var(--fg-2);
+	--color-fg-3: var(--fg-3);
+	--color-accent: var(--accent);
+	--color-accent-hover: var(--accent-hover);
+	--color-accent-soft: var(--accent-soft);
+	--color-accent-line: var(--accent-line);
+	--color-accent-fg: var(--accent-fg);
+	--color-accent-solid: var(--accent-solid);
+	--color-accent-solid-hover: var(--accent-solid-hover);
+	--color-pos: var(--pos);
+	--color-pos-soft: var(--pos-soft);
+	--color-neg: var(--neg);
+	--color-neg-soft: var(--neg-soft);
+	--color-neu: var(--neu);
+	--color-warn: var(--warn);
+	--color-warn-soft: var(--warn-soft);
+	--color-warn-fg: var(--warn-fg);
+	--shadow-xs: var(--elev-xs);
+	--shadow-sm: var(--elev-sm);
+	--shadow-lg: var(--elev-lg);
+	--shadow-sheet: var(--elev-sheet);
+	--ease-expo: var(--ease-out-expo);
+	--ease-spring: var(--spring);
+}
+
+/* ─── Base ─────────────────────────────────────────────────────────── */
+@layer base {
+	html {
+		background: var(--surface);
+		scrollbar-color: var(--line-strong) transparent;
+	}
+	@media (width >= 64rem) {
+		html {
+			background: var(--bg);
+		}
+	}
+	body {
+		font-family: var(--font-sans);
+		font-size: 14px;
+		line-height: 1.5;
+		font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+		font-optical-sizing: auto;
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+		text-rendering: optimizeLegibility;
+		color: var(--fg);
+	}
+	::selection {
+		background: color-mix(in oklch, var(--accent) 22%, transparent);
+	}
+	:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+		border-radius: 6px;
+	}
+	button:not(:disabled),
+	[role='button']:not(:disabled),
+	summary {
+		cursor: pointer;
+	}
+	:disabled {
+		cursor: not-allowed;
+	}
+	input[type='search']::-webkit-search-cancel-button {
+		display: none;
+	}
+}
+
+/* ─── Utilities ────────────────────────────────────────────────────── */
+/* font-feature-settings replaces rather than adds, so the base set is repeated. */
+@utility num {
+	font-variant-numeric: tabular-nums;
+	font-feature-settings: 'tnum', 'cv02', 'cv03', 'cv04', 'cv11';
+}
+@utility display {
+	font-optical-sizing: auto;
+	font-weight: 300;
+	letter-spacing: -0.03em;
+	font-variant-numeric: tabular-nums;
+	font-feature-settings: 'tnum', 'cv02', 'cv03', 'cv04', 'cv11';
+}
+/* The display cut for words: tabular figures would set hyphens wide. */
+@utility display-title {
+	font-optical-sizing: auto;
+	font-weight: 300;
+	letter-spacing: -0.03em;
+}
+@utility eyebrow {
+	font-size: 10.5px;
+	font-weight: 600;
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+	color: var(--fg-3);
+}
+@utility card {
+	background: var(--surface);
+	border-radius: 14px;
+	box-shadow: var(--elev-sheet);
+}
+/* Control border, drawn inside so it never changes the box. */
+@utility edge {
+	box-shadow:
+		inset 0 0 0 1px var(--line),
+		var(--elev-xs);
+}
+@utility hover-fill {
+	&:hover {
+		background: color-mix(in oklch, var(--fg) 5%, transparent);
+	}
+}
+@utility link {
+	color: var(--accent);
+	background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+	transition: background-size 320ms var(--ease-out-expo);
+	&:hover,
+	&:focus-visible {
+		background-size: 100% 1px;
+	}
+}
+
+@layer components {
+	/* Text fields: the border firms on hover and turns to an accent glow on focus. */
+	.field {
+		width: 100%;
+		background: var(--surface);
+		border-radius: 8px;
+		color: var(--fg);
+		font-size: 13.5px;
+		box-shadow:
+			inset 0 0 0 1px var(--line),
+			var(--elev-xs);
+		transition: box-shadow 150ms;
+	}
+	.field::placeholder {
+		color: var(--fg-3);
+	}
+	.field:hover:not(:disabled) {
+		box-shadow:
+			inset 0 0 0 1px var(--line-strong),
+			var(--elev-xs);
+	}
+	.field:focus,
+	.field[data-state='open'] {
+		outline: none;
+		box-shadow:
+			inset 0 0 0 1px var(--accent-line),
+			0 0 0 3px color-mix(in oklch, var(--accent) 14%, transparent);
+	}
+	.field[aria-invalid='true'] {
+		box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--neg) 55%, transparent);
+	}
+	.field:disabled {
+		opacity: 0.55;
+	}
+
+	/* Tables sit on the paper, ruled by hairlines. */
+	.table {
+		width: 100%;
+		font-size: 13px;
+		border-collapse: collapse;
+	}
+	.table th {
+		border-block: 1px solid var(--line);
+		padding: 8px 12px 8px 0;
+		text-align: left;
+		font-size: 11.5px;
+		font-weight: 500;
+		color: var(--fg-3);
+		white-space: nowrap;
+	}
+	.table td {
+		border-bottom: 1px solid var(--line);
+		padding: 10px 12px 10px 0;
+		vertical-align: top;
+		color: var(--fg-2);
+	}
+
+	/* Rows: the hover fill bleeds past the text, and no rule runs through it. */
+	.row {
+		position: relative;
+		margin-inline: -12px;
+		padding-inline: 12px;
+		border-radius: 8px;
+		transition: background-color 150ms;
+	}
+	.row::before {
+		content: '';
+		position: absolute;
+		inset: 0 12px auto;
+		height: 1px;
+		background: var(--line);
+	}
+	.row:first-child::before,
+	.row:hover::before,
+	.row:hover + .row::before,
+	.row[data-current='true']::before,
+	.row[data-current='true'] + .row::before {
+		opacity: 0;
+	}
+	.row:hover,
+	.row[data-current='true'] {
+		background: var(--surface-2);
+	}
+	.row[data-current='true']::after {
+		content: '';
+		position: absolute;
+		inset: 10px auto 10px 0;
+		width: 2px;
+		border-radius: 0 2px 2px 0;
+		background: var(--accent);
+	}
+}
+
+/* svelte-sonner brings its own font; toasts should use ours. */
+[data-sonner-toaster] {
+	font-family: inherit !important;
+}
+
+/* Icons beside text rest in grey and take colour with their row. */
+.quiet-icon {
+	filter: grayscale(1);
+	opacity: 0.75;
+	transition:
+		filter 200ms,
+		opacity 200ms;
+}
+:is(a, button, [role='menuitem'], [role='option']):is(
+		[aria-current='page'],
+		[data-selected],
+		[data-state='on']
+	)
+	.quiet-icon {
+	filter: none;
+	opacity: 1;
+}
+@media (hover: hover) {
+	:is(a, button, [role='menuitem'], [role='option']):hover .quiet-icon {
+		filter: none;
+		opacity: 1;
+	}
+}
+
+/* ─── Motion ───────────────────────────────────────────────────────── */
+@keyframes enter {
+	from {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+}
+@keyframes rule {
+	from {
+		transform: scaleX(0);
+	}
+}
+@keyframes pop-in {
+	from {
+		opacity: 0;
+		transform: translateY(4px) scale(0.96);
+	}
+}
+@keyframes pop-out {
+	to {
+		opacity: 0;
+		transform: scale(0.97);
+	}
+}
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes fade-out {
+	to {
+		opacity: 0;
+	}
+}
+@keyframes drawer-in {
+	from {
+		transform: translateX(-100%);
+	}
+}
+@keyframes drawer-out {
+	to {
+		transform: translateX(-100%);
+	}
+}
+@keyframes palette-in {
+	from {
+		opacity: 0;
+		transform: translateY(8px) scale(0.97);
+	}
+}
+@keyframes draw {
+	from {
+		stroke-dashoffset: var(--len, 100);
+	}
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+@keyframes pulse-ring {
+	from {
+		transform: scale(1);
+		opacity: 0.55;
+	}
+	to {
+		transform: scale(2.6);
+		opacity: 0;
+	}
+}
+@keyframes shimmer {
+	to {
+		background-position: -200% 0;
+	}
+}
+@keyframes grow-x {
+	from {
+		transform: scaleX(0);
+	}
+}
+@keyframes grow-y {
+	from {
+		transform: scaleY(0);
+	}
+}
+
+.enter {
+	animation: enter 560ms var(--ease-out-expo) backwards;
+	animation-delay: calc(var(--i, 0) * 55ms);
+}
+.section-rule {
+	transform-origin: left;
+	animation: rule 700ms var(--ease-out-expo) backwards;
+	animation-delay: calc(var(--i, 0) * 55ms + 120ms);
+}
+.pop[data-state='open'],
+.pop[data-state='delayed-open'],
+.pop[data-state='instant-open'] {
+	animation: pop-in 200ms var(--ease-out-expo);
+}
+.pop[data-state='closed'] {
+	animation: pop-out 120ms ease-in forwards;
+}
+.overlay[data-state='open'] {
+	animation: fade-in 260ms ease-out;
+}
+.overlay[data-state='closed'] {
+	animation: fade-out 180ms ease-in forwards;
+}
+.drawer[data-state='open'] {
+	animation: drawer-in 420ms var(--ease-out-expo);
+}
+.drawer[data-state='closed'] {
+	animation: drawer-out 220ms ease-in forwards;
+}
+.palette[data-state='open'] {
+	animation: palette-in 280ms var(--ease-out-expo);
+}
+.palette[data-state='closed'] {
+	animation: fade-out 140ms ease-in forwards;
+}
+.draw {
+	stroke-dasharray: var(--len, 100);
+	animation: draw 1200ms var(--ease-out-expo) backwards;
+	animation-delay: calc(var(--d, 0ms) + 120ms);
+}
+.pulse::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	background: inherit;
+	animation: pulse-ring 2s ease-out infinite;
+}
+.skeleton {
+	border-radius: 6px;
+	background: linear-gradient(
+			90deg,
+			var(--surface-3) 25%,
+			var(--surface-2) 50%,
+			var(--surface-3) 75%
+		)
+		0 0 / 200% 100%;
+	animation: shimmer 1.6s linear infinite;
+}
+.grow-x {
+	transform-origin: left;
+	animation: grow-x 950ms var(--ease-out-expo) backwards;
+	animation-delay: calc(var(--i, 0) * 45ms);
+}
+.grow-y {
+	transform-box: fill-box;
+	transform-origin: bottom;
+	animation: grow-y 950ms var(--ease-out-expo) backwards;
+	animation-delay: calc(var(--i, 0) * 12ms);
+}
+
+/* Page change: the old page fades quickly, the new one's sections enter by themselves. */
+::view-transition-old(root) {
+	animation: fade-out 120ms ease-in forwards;
+}
+::view-transition-new(root) {
+	animation: none;
+}
+/* Theme change: the new theme grows in a circle from the button. */
+.theme-reveal::view-transition-old(root) {
+	animation: none;
+}
+.theme-reveal::view-transition-new(root) {
+	animation: theme-reveal 650ms var(--ease-out-expo);
+}
+@keyframes theme-reveal {
+	from {
+		clip-path: circle(0 at var(--x, 50%) var(--y, 50%));
+	}
+	to {
+		clip-path: circle(150vmax at var(--x, 50%) var(--y, 50%));
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after,
+	::view-transition-old(*),
+	::view-transition-new(*) {
+		animation-duration: 1ms !important;
+		animation-delay: 0ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 1ms !important;
+		transition-delay: 0ms !important;
+		scroll-behavior: auto !important;
+	}
+}
+
+/* ─── Print ────────────────────────────────────────────────────────── */
+@media print {
+	@page {
+		size: A4;
+		margin: 16mm 15mm;
+	}
+	:root,
+	.dark {
+		color-scheme: light;
+		--bg: #fff;
+		--surface: #fff;
+		--fg: oklch(0.205 0.024 275);
+		--fg-2: oklch(0.415 0.02 275);
+		--fg-3: oklch(0.545 0.017 275);
+		--line: oklch(0.915 0.007 275);
+	}
+	*,
+	*::before,
+	*::after {
+		animation: none !important;
+		transition: none !important;
+		print-color-adjust: exact;
+	}
+}

@@ -1,209 +1,73 @@
 <script lang="ts">
-	import { getProjectId } from '$lib/current-project';
-	import { onMount } from 'svelte';
-	import Card from '$lib/components/ui/Card.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
+	import Plus from 'lucide-svelte/icons/plus';
+	import { page } from '$app/state';
+	import { plural, timeAgo } from '$lib/format';
+	import { REVIEW_FIELDS, REVIEW_STATUS, REVIEW_TYPES, reviewFieldLabel, reviewTypeLabel } from '$lib/review-types';
+	import { startReview } from '$lib/start-review';
 	import Button from '$lib/components/ui/Button.svelte';
-	import { BookMarked, Plus, ArrowRight, Filter, Loader2, CheckCircle2 } from 'lucide-svelte';
+	import Empty from '$lib/components/ui/Empty.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Section from '$lib/components/ui/Section.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Status from '$lib/components/ui/Status.svelte';
 
-	interface Methodology {
-		id: string;
-		name: string;
-		description: string;
-		type: string;
-		domain: string;
-		isBuiltIn: boolean;
-		phaseCount: number;
-	}
-
-	interface ActiveReview {
-		id: string;
-		methodologyName: string;
-		methodologyType: string;
-		status: string;
-		createdAt: string;
-	}
-
-	let methods: Methodology[] = $state([]);
-	let activeReviews: ActiveReview[] = $state([]);
-	let loading = $state(true);
-	let filterType = $state('');
-	let filterDomain = $state('');
-	let applying = $state('');
-
-
-	onMount(async () => {
-		const [methodsRes, reviewsRes] = await Promise.all([
-			fetch('/api/literature-review/methods'),
-			fetch(`/api/projects/${getProjectId()}/reviews`)
-		]);
-		methods = (await methodsRes.json()).methods || [];
-		activeReviews = (await reviewsRes.json()).reviews || [];
-		loading = false;
-	});
-
-	const types = ['systematic', 'scoping', 'meta_analysis', 'qualitative', 'mixed', 'mapping', 'rapid'];
-	const domains = ['general', 'health', 'software_engineering', 'social_sciences'];
-
-	let filtered = $derived(
-		methods.filter((m) => {
-			if (filterType && m.type !== filterType) return false;
-			if (filterDomain && m.domain !== filterDomain) return false;
-			return true;
-		})
+	let { data } = $props();
+	let type = $state('all');
+	let field = $state('all');
+	let starting = $state('');
+	const methods = $derived(
+		data.methods.filter((m) => (type === 'all' || m.type === type) && (field === 'all' || m.domain === field))
 	);
+	const typesInUse = $derived(REVIEW_TYPES.filter((t) => data.methods.some((m) => m.type === t.value)));
+	const fieldsInUse = $derived(REVIEW_FIELDS.filter((f) => data.methods.some((m) => m.domain === f.value)));
 
-	function typeLabel(type: string) {
-		return type.replace(/_/g, '-').replace(/\b\w/g, (c) => c.toUpperCase());
-	}
-
-	function typeColor(type: string) {
-		const map: Record<string, string> = {
-			systematic: 'default', scoping: 'secondary', meta_analysis: 'outline',
-			qualitative: 'warning', mixed: 'success', mapping: 'outline', rapid: 'secondary'
-		};
-		return (map[type] || 'secondary') as any;
-	}
-
-	async function applyToProject(methodologyId: string) {
-		const projectId = getProjectId();
-		if (!projectId) { alert('Select a project first'); return; }
-		applying = methodologyId;
-
-		const res = await fetch(`/api/projects/${projectId}/reviews`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ methodologyId })
-		});
-
-		if (res.ok) {
-			const data = await res.json();
-			window.location.href = `/literature-review/active?reviewId=${data.review.id}`;
-		} else {
-			const err = await res.json();
-			alert(err.error || 'Failed to apply methodology');
-		}
-		applying = '';
+	async function start(id: string) {
+		starting = id;
+		await startReview(page.data.currentProjectId, id);
+		starting = '';
 	}
 </script>
 
-<div class="space-y-8">
-	<div class="flex items-center justify-between">
-		<div>
-			<h1 class="text-2xl font-bold text-zinc-900">Literature Review</h1>
-			<p class="mt-1 text-sm text-zinc-500">
-				Select a recognized review methodology to guide your systematic review process
-			</p>
-		</div>
-		<a href="/literature-review/methods/new">
-			<Button variant="outline">
-				<Plus class="mr-2 h-4 w-4" />
-				Custom Methodology
-			</Button>
-		</a>
-	</div>
+<PageHeader title="Literature review" description="Follow an established review method step by step, and produce the tables and text each step calls for.">
+	{#snippet actions()}<Button href="/literature-review/methods/new"><Plus strokeWidth={1.75} /> Your own method</Button>{/snippet}
+</PageHeader>
 
-	<!-- Active Reviews -->
-	{#if activeReviews.length > 0}
-		<Card class="p-5">
-			<h2 class="text-sm font-semibold text-zinc-700 mb-3">Active Reviews</h2>
-			<div class="space-y-2">
-				{#each activeReviews as review}
-					<a
-						href="/literature-review/active?reviewId={review.id}"
-						class="flex items-center justify-between rounded-lg border border-zinc-100 p-3 hover:bg-zinc-50 transition-colors"
-					>
-						<div class="flex items-center gap-3">
-							{#if review.status === 'completed'}
-								<CheckCircle2 class="h-5 w-5 text-emerald-500" />
-							{:else}
-								<BookMarked class="h-5 w-5 text-zinc-400" />
-							{/if}
-							<div>
-								<p class="text-sm font-medium text-zinc-900">{review.methodologyName}</p>
-								<p class="text-xs text-zinc-500">{typeLabel(review.methodologyType)} · Started {new Date(review.createdAt).toLocaleDateString()}</p>
-							</div>
-						</div>
-						<div class="flex items-center gap-2">
-							<Badge variant={review.status === 'completed' ? 'success' : review.status === 'in_progress' ? 'warning' : 'secondary'}>
-								{review.status}
-							</Badge>
-							<ArrowRight class="h-4 w-4 text-zinc-400" />
-						</div>
-					</a>
-				{/each}
-			</div>
-		</Card>
-	{/if}
-
-	<!-- Filters -->
-	<div class="flex flex-wrap items-center gap-2">
-		<Filter class="h-4 w-4 text-zinc-400" />
-		<button
-			class="rounded-full border px-3 py-1 text-xs font-medium transition-colors {filterType === '' ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-600 hover:bg-zinc-100'}"
-			onclick={() => (filterType = '')}
-		>All types</button>
-		{#each types as t}
-			<button
-				class="rounded-full border px-3 py-1 text-xs font-medium transition-colors {filterType === t ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-600 hover:bg-zinc-100'}"
-				onclick={() => (filterType = filterType === t ? '' : t)}
-			>{typeLabel(t)}</button>
-		{/each}
-	</div>
-
-	<div class="flex flex-wrap items-center gap-2">
-		<span class="text-xs text-zinc-400 w-4"></span>
-		<button
-			class="rounded-full border px-3 py-1 text-xs font-medium transition-colors {filterDomain === '' ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-600 hover:bg-zinc-100'}"
-			onclick={() => (filterDomain = '')}
-		>All domains</button>
-		{#each domains as d}
-			<button
-				class="rounded-full border px-3 py-1 text-xs font-medium transition-colors {filterDomain === d ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-600 hover:bg-zinc-100'}"
-				onclick={() => (filterDomain = filterDomain === d ? '' : d)}
-			>{typeLabel(d)}</button>
-		{/each}
-	</div>
-
-	<!-- Methodology Library -->
-	{#if loading}
-		<p class="py-12 text-center text-sm text-zinc-500">Loading methodologies...</p>
-	{:else}
-		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-			{#each filtered as method}
-				<Card class="flex flex-col p-5">
-					<div class="flex items-start justify-between gap-2 mb-2">
-						<h3 class="font-semibold text-zinc-900">{method.name}</h3>
-						<Badge variant={typeColor(method.type)} class="shrink-0 text-xs">{typeLabel(method.type)}</Badge>
-					</div>
-
-					<p class="text-sm text-zinc-500 line-clamp-3 flex-1">{method.description}</p>
-
-					<div class="mt-3 flex items-center gap-2 text-xs text-zinc-400">
-						<Badge variant="outline" class="text-xs">{method.domain}</Badge>
-						<span>{method.phaseCount} phases</span>
-						{#if !method.isBuiltIn}
-							<Badge variant="secondary" class="text-xs">Custom</Badge>
-						{/if}
-					</div>
-
-					<div class="mt-4 flex items-center gap-2 border-t border-zinc-100 pt-3">
-						<a href="/literature-review/methods/{method.id}" class="flex-1">
-							<Button variant="ghost" class="w-full text-sm">View Details</Button>
-						</a>
-						<Button
-							onclick={() => applyToProject(method.id)}
-							disabled={applying === method.id}
-							class="text-sm"
-						>
-							{#if applying === method.id}
-								<Loader2 class="mr-1 h-3 w-3 animate-spin" />
-							{/if}
-							Apply
-						</Button>
-					</div>
-				</Card>
+<div class="space-y-12">
+	{#if data.reviews.length > 0}
+		<Section title="Your reviews" i={1} flush>
+			{#each data.reviews as review (review.id)}
+				<a href="/literature-review/active?reviewId={review.id}" class="row flex items-center justify-between gap-6 py-3">
+					<span class="min-w-0">
+						<span class="block truncate text-[14px] font-medium">{review.methodologyName}</span>
+						<span class="block text-[12px] text-fg-3">{reviewTypeLabel(review.methodologyType)} · started {timeAgo(review.createdAt)}</span>
+					</span>
+					<Status {...REVIEW_STATUS[review.status] ?? REVIEW_STATUS.setup} />
+				</a>
 			{/each}
-		</div>
+		</Section>
 	{/if}
+
+	<Section title="Methods" description="Pick the one that fits your question, or the one your field or journal expects." i={2} flush>
+		{#snippet actions()}
+			<Select ariaLabel="Type of review" class="w-48" bind:value={type} options={[{ value: 'all', label: 'All types' }, ...typesInUse]} />
+			<Select ariaLabel="Field" class="w-48" bind:value={field} options={[{ value: 'all', label: 'All fields' }, ...fieldsInUse]} />
+		{/snippet}
+		{#each methods as method (method.id)}
+			<div class="row flex flex-wrap items-start justify-between gap-x-8 gap-y-3 py-4">
+				<div class="min-w-0 flex-1 basis-80">
+					<h3 class="text-[14px] font-medium"><a href="/literature-review/methods/{method.id}" class="transition-colors hover:text-accent">{method.name}</a></h3>
+					<p class="mt-0.5 line-clamp-2 max-w-[80ch] text-[13px] text-fg-2">{method.description}</p>
+					<p class="mt-1 text-[12px] text-fg-3">
+						{reviewTypeLabel(method.type)} · {reviewFieldLabel(method.domain)} · {plural(method.phaseCount, 'phase')}{method.isBuiltIn ? '' : ' · yours'}
+					</p>
+				</div>
+				<div class="flex gap-1.5">
+					<Button size="sm" variant="ghost" href="/literature-review/methods/{method.id}">Read more</Button>
+					<Button size="sm" onclick={() => start(method.id)} loading={starting === method.id}>Use this</Button>
+				</div>
+			</div>
+		{:else}
+			<Empty glyph="search" title="No method matches" body="Try another type or field." />
+		{/each}
+	</Section>
 </div>

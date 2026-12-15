@@ -1,14 +1,11 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
-import {
-	projects,
-	projectDimensions,
-	projectKeywords,
-	keywords
-} from '$lib/server/db/schema';
+import { projects, projectDimensions, projectKeywords, keywords } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
+import { aiErrorStatus, describeAiError } from '$lib/server/llm';
 import { generateProjectSetup } from '$lib/server/project-setup';
+import { spendingFor } from '$lib/server/spending';
 
 /**
  * POST: Run the LLM-powered setup wizard for a project.
@@ -16,18 +13,16 @@ import { generateProjectSetup } from '$lib/server/project-setup';
  * Can be called on a new project or to re-generate for an existing one.
  */
 export const POST: RequestHandler = async ({ params }) => {
-	const [project] = await db
-		.select()
-		.from(projects)
-		.where(eq(projects.id, params.id))
-		.limit(1);
+	const [project] = await db.select().from(projects).where(eq(projects.id, params.id)).limit(1);
 
 	if (!project) {
 		return json({ error: 'Project not found' }, { status: 404 });
 	}
 
 	try {
-		const setup = await generateProjectSetup(project.name, project.description);
+		const setup = await spendingFor({ projectId: project.id }, () =>
+			generateProjectSetup(project.name, project.description)
+		);
 
 		// Update project with relevance info
 		await db
@@ -106,10 +101,8 @@ export const POST: RequestHandler = async ({ params }) => {
 			}
 		});
 	} catch (e) {
-		console.error('Project setup failed:', e);
-		return json(
-			{ error: e instanceof Error ? e.message : 'Setup failed' },
-			{ status: 500 }
-		);
+		const status = aiErrorStatus(e);
+		if (status === 502) console.error('Project setup failed:', e);
+		return json({ error: await describeAiError(e) }, { status });
 	}
 };

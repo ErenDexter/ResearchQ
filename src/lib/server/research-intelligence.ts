@@ -5,14 +5,7 @@
 import { z } from 'zod';
 import { generateStructured } from './llm';
 import { db } from './db';
-import {
-	papers,
-	paperAuthors,
-	authors,
-	paperKeywords,
-	keywords,
-	analysisTags
-} from './db/schema';
+import { papers, paperAuthors, authors, paperKeywords, keywords, analysisTags } from './db/schema';
 import { eq, and, desc, count, countDistinct, inArray } from 'drizzle-orm';
 import { loadPromptContext } from './project-context';
 
@@ -64,7 +57,10 @@ export async function analyzeAuthorNetwork(projectId: string) {
 					.where(
 						and(
 							eq(papers.projectId, projectId),
-							inArray(paperAuthors.authorId, prolificAuthors.map((a) => a.id))
+							inArray(
+								paperAuthors.authorId,
+								prolificAuthors.map((a) => a.id)
+							)
 						)
 					)
 					.groupBy(paperAuthors.authorId, keywords.term)
@@ -167,7 +163,15 @@ export async function analyzeTrends(projectId: string): Promise<TrendData> {
 					.from(paperKeywords)
 					.innerJoin(keywords, eq(paperKeywords.keywordId, keywords.id))
 					.innerJoin(papers, eq(papers.id, paperKeywords.paperId))
-					.where(and(included, inArray(keywords.term, topKeywords.map((k) => k.term))))
+					.where(
+						and(
+							included,
+							inArray(
+								keywords.term,
+								topKeywords.map((k) => k.term)
+							)
+						)
+					)
 					.groupBy(keywords.term, papers.publicationYear)
 					.orderBy(papers.publicationYear);
 
@@ -246,10 +250,10 @@ Coverage summary:
 - Top analysis tags: ${topTags.map((t) => `${t.dimension}=${t.value} (${t.count})`).join(', ') || 'None'}
 `;
 
-	try {
-		return await generateStructured(
-			gapSchema,
-			`You are a research methodology expert analyzing the coverage of a systematic literature review.
+	return generateStructured(
+		'gaps',
+		gapSchema,
+		`You are a research methodology expert analyzing the coverage of a systematic literature review.
 
 ${corpusSummary}
 
@@ -258,11 +262,7 @@ Based on this corpus, identify:
 2. "suggestions": 3-5 actionable suggestions for expanding the review (new search terms, venues, authors to investigate)
 
 Respond ONLY with a JSON object with these two arrays of strings. No other text.`
-		);
-	} catch (e) {
-		console.error('Gap analysis failed:', e);
-		return { gaps: [], suggestions: [] };
-	}
+	);
 }
 
 // ─── Duplicate Detection ───────────────────────────────────────────
@@ -302,8 +302,10 @@ export function findSimilarTitles<T extends { id: string; title: string }>(
 	const tokenSets = items.map((p) => titleTokens(p.title));
 
 	const frequency = new Map<string, number>();
-	for (const tokens of tokenSets) for (const t of tokens) frequency.set(t, (frequency.get(t) ?? 0) + 1);
-	const order = (a: string, b: string) => (frequency.get(a)! - frequency.get(b)!) || (a < b ? -1 : a > b ? 1 : 0);
+	for (const tokens of tokenSets)
+		for (const t of tokens) frequency.set(t, (frequency.get(t) ?? 0) + 1);
+	const order = (a: string, b: string) =>
+		frequency.get(a)! - frequency.get(b)! || (a < b ? -1 : a > b ? 1 : 0);
 	for (const tokens of tokenSets) tokens.sort(order);
 
 	const sets = tokenSets.map((tokens) => new Set(tokens));
