@@ -2,7 +2,7 @@
 
 [Ranat Das Prangon](https://orcid.org/0009-0001-5593-8384)<sup>1</sup> · [Istiaque Ahmed](https://orcid.org/0000-0002-3112-6568)<sup>2</sup> · [Souvik Mandol](https://orcid.org/0009-0009-0159-9899)<sup>1</sup>
 
-<sup>1</sup> Bangladesh University of Engineering and Technology (BUET) · <sup>2</sup> Osaka Metropolitan University
+<sup>1</sup> Bangladesh University of Engineering and Technology (BUET), Bangladesh · <sup>2</sup> Osaka Metropolitan University, Japan
 
 **AI-powered, self-hosted systematic literature review platform.**
 
