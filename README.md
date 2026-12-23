@@ -356,7 +356,7 @@ A companion paper is in preparation for the [Journal of Open Source Software](ht
 
 ## License
 
-[MIT](LICENSE) © 2026 Ranat Das Prangon, Istiaque Ahmed, Souvik Mandol
+[MIT](LICENSE) © 2026 [Ranat Das Prangon](https://orcid.org/0009-0001-5593-8384), [Istiaque Ahmed](https://orcid.org/0000-0002-3112-6568), [Souvik Mandol](https://orcid.org/0009-0009-0159-9899)
 
 ---
 
